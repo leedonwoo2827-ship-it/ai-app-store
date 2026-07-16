@@ -1,0 +1,112 @@
+/* ============================================================
+   AI 앱스토어 — 디자인 토큰 (2차 리프레시)
+   참고: _context/design.md (PostHog) — 토큰 규율·의미 기반 색·가중치 타이포·
+   따뜻한 캔버스·플랫 헤어라인·넉넉한 리듬. 브랜드 연속성으로 파랑 primary 유지.
+   모든 색·간격·radius·타이포는 여기 변수만 사용(인라인 hex 금지 —
+   예외: 앱 아이콘 박스/히어로 타이틀 그라데이션은 동적/의도적).
+
+   폰트: Pretendard(본문) — 폐쇄망 자가호스팅은 _docs/CHECKLIST.md 참고.
+   ============================================================ */
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css");
+
+:root {
+  /* ── 면(surface): 따뜻한 크림 뉴트럴 ─────────────────── */
+  --color-canvas: #f4f3ef;          /* 따뜻한 페이퍼 캔버스(차가운 회색 아님) */
+  --color-surface-card: #ffffff;    /* 카드/타일 */
+  --color-surface-soft: #ecebe4;    /* 보조 버튼·칩 트랙·인라인 코드 */
+  --color-surface-sunken: #efeee9;  /* 살짝 눌린 면(차트 배경 등) */
+  --color-surface-dark: #1c1d1a;    /* 반전 다크(코드/풋터 악센트) */
+
+  /* ── 경계선 ──────────────────────────────────────── */
+  --color-hairline: #e0ded5;        /* 1px 카드 보더 */
+  --color-hairline-strong: #d2cfc4; /* 강조 헤어라인·구분선 */
+
+  /* ── 텍스트(따뜻한 잉크 사다리) ─────────────────────── */
+  --color-ink: #1c1d1a;             /* 헤드라인 */
+  --color-body: #45463f;            /* 본문 기본(가장 많이 씀) */
+  --color-secondary: #6b6c62;       /* 보조 */
+  --color-tertiary: #97988c;        /* 캡션·플레이스홀더 */
+  --color-on-dark: #f5f5f1;
+  --color-on-primary: #ffffff;
+
+  /* ── 인터랙션(단일 블루 — 브랜드 앵커) ───────────────── */
+  --color-primary: #0066cc;
+  --color-primary-hover: #0058b0;
+  --color-primary-active: #00489a;
+  --color-primary-soft: #e6f0fb;    /* 아주 옅은 블루 면(선택 배경) */
+  --color-primary-2: #5b3df5;       /* 그라데이션 보조극(타이틀/아이콘 전용) */
+
+  /* ── 의미 기반 상태색(3): 각 -bg / -fg 쌍 ───────────── */
+  --info-bg: #e6eefb;      --info-fg: #1d4ed8;
+  --success-bg: #e2f2ea;   --success-fg: #0a7c5e;
+  --warning-bg: #fbf0da;   --warning-fg: #9a6a12;
+  --danger-bg: #fbe5e3;    --danger-fg: #c0362c;
+  --neutral-bg: #ecebe4;   --neutral-fg: #6b6c62;
+
+  /* ── 차트 팔레트(dataviz 규율) ──────────────────────── */
+  /* magnitude 단일 hue(막대) = primary 계열 스텝. status = 위 의미색 fg. */
+  --chart-bar: #2f7ed8;
+  --chart-bar-soft: #cfe0f5;
+  --chart-grid: #e4e2d9;
+  --chart-track: #efeee9;
+
+  /* ── 폰트 ────────────────────────────────────────── */
+  --font-sans: "Pretendard", "Pretendard Variable", -apple-system,
+    BlinkMacSystemFont, system-ui, "Segoe UI", "Malgun Gothic", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Cascadia Code", "Consolas",
+    "D2Coding", monospace;
+
+  /* weight 사다리 400/500/600/700/800 (가중치 중심 위계) */
+  --w-regular: 400;
+  --w-medium: 500;
+  --w-semibold: 600;
+  --w-bold: 700;
+  --w-extra: 800;
+
+  /* ── 타이포 스케일(크기+가중치+트래킹) ──────────────── */
+  --t-hero: clamp(34px, 5vw, 52px);  /* 히어로 그라데이션 타이틀 */
+  --t-display: 40px;                 /* 큰 디스플레이 */
+  --t-lead: 28px;                    /* 섹션/상세 이름 */
+  --t-h2: 21px;                      /* 서브섹션 */
+  --t-h3: 18px;                      /* 카드/그룹 타이틀 */
+  --t-body: 16px;                    /* 본문 기본 */
+  --t-body-sm: 15px;
+  --t-caption: 14px;
+  --t-micro: 13px;
+  --t-eyebrow: 12px;                 /* uppercase 아이브로우/배지 */
+
+  --tracking-tight: -0.01em;
+  --tracking-tighter: -0.022em;
+
+  /* ── 간격(8px 베이스, 제품급 호흡) ──────────────────── */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+
+  /* ── radius ──────────────────────────────────────── */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;    /* 카드 */
+  --radius-xl: 20px;    /* 큰 컨테이너·히어로 검색바 */
+  --radius-icon: 14px;  /* 그라데이션 아이콘 박스(squircle 느낌) */
+  --radius-pill: 999px;
+
+  /* ── 그림자(대부분 플랫; 떠 있는 것만 아주 옅게) ─────── */
+  --shadow-none: none;
+  --shadow-soft: 0 1px 2px rgba(28, 29, 26, 0.04), 0 4px 16px -8px rgba(28, 29, 26, 0.10);
+  --shadow-float: 0 24px 60px -24px rgba(28, 29, 26, 0.28);
+  --shadow-icon: 0 3px 8px -2px rgba(28, 29, 26, 0.22);
+
+  /* ── 레이아웃 상수 ───────────────────────────────── */
+  --nav-h: 60px;
+  --content-max: 1200px;
+}

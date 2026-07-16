@@ -1,0 +1,169 @@
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import type { AppVersion, StoreApp } from "@shared/contracts";
+import { fetchAppDetail, installApp } from "../lib/storeApi";
+import { STATUS_BADGE, STATUS_LABEL } from "../lib/lifecycle";
+import { AppIcon, IconArrowLeft, IconPlay, IconSpark, IconTool, IconDatabase, IconLayers } from "../lib/icons";
+import AppPreviewModal from "../preview/AppPreviewModal";
+
+// 앱 상세(LobeHub 상세 톤): 히어로 + 설명 + 권한(매니페스트) + MCP 도구 + 버전 + 미리보기 + AI Works 추가.
+export default function AppDetailPage() {
+  const { appId = "" } = useParams();
+  const [data, setData] = useState<{ app: StoreApp; versions: AppVersion[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState(false);
+  const [installs, setInstalls] = useState<number | null>(null);
+  const [added, setAdded] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    fetchAppDetail(appId)
+      .then((d) => alive && (setData(d), setInstalls(d.app.installs)))
+      .catch(() => alive && setError("앱을 찾을 수 없습니다."));
+    return () => {
+      alive = false;
+    };
+  }, [appId]);
+
+  if (error) return <div className="detail"><p className="empty">{error} <Link to="/">← 카탈로그</Link></p></div>;
+  if (!data) return <div className="detail"><p className="empty">불러오는 중…</p></div>;
+
+  const { app, versions } = data;
+  const current = versions.find((v) => v.version === app.currentVersion) || versions[0];
+  const isCompany = app.access === "company";
+
+  async function addToAiWorks() {
+    // 데모: 설치 카운터 +1 + 소비자가 pull 할 bundleUrl 안내.
+    const r = await installApp(appId);
+    setInstalls(r.installs);
+    setAdded(true);
+  }
+
+  const bundleUrl = current
+    ? `/api/apps/${encodeURIComponent(appId)}/bundle?version=${encodeURIComponent(current.version)}`
+    : "";
+
+  return (
+    <div className="detail">
+      <Link to="/" className="back-link"><IconArrowLeft size={16} /> 카탈로그</Link>
+
+      <header className="detail-hero">
+        <AppIcon name={app.appId} kind={current?.kind} size={72} className="detail-hero-icon" />
+        <div className="detail-hero-main">
+          <h1 className="detail-name">{app.name}</h1>
+          <p className="detail-meta">
+            <span>{app.creator}</span>
+            <span className="dot">·</span>
+            <span>{app.division}</span>
+            <span className={`badge ${isCompany ? "badge-success" : "badge-neutral"}`}>
+              {isCompany ? "🌐 전사" : "🔒 부서한정"}
+            </span>
+          </p>
+          <p className="detail-desc">{app.desc || "설명이 없습니다."}</p>
+          <div className="detail-actions">
+            {current && (
+              <button className="btn-secondary" onClick={() => setPreview(true)}>
+                <IconPlay size={16} /> 미리보기
+              </button>
+            )}
+            <button className={added ? "btn-primary added" : "btn-primary"} onClick={addToAiWorks}>
+              <IconSpark size={16} /> {added ? "AI Works에 추가됨" : "AI Works에 추가"}
+            </button>
+          </div>
+          {added && (
+            <p className="detail-hint">
+              AI Works는 이 앱을 <code>{bundleUrl}</code> 에서 pull 해 실행합니다.
+              (데모 소비 페이지에서 확인: <a href="/consumer/">/consumer/</a>)
+            </p>
+          )}
+        </div>
+        <div className="detail-stat">
+          <div className="stat-num">{(installs ?? app.installs).toLocaleString()}</div>
+          <div className="stat-label">설치</div>
+        </div>
+      </header>
+
+      <div className="detail-grid">
+        {/* 권한(매니페스트) 선언 */}
+        <section className="panel">
+          <h2 className="panel-title"><IconDatabase size={17} /> 권한 선언 (매니페스트)</h2>
+          <p className="panel-note">
+            앱이 선언한 범위입니다. 실제 실행 권한은 <b>사용자 권한 ∩ 앱 선언</b> 교집합으로 강제됩니다(AI Works, C).
+          </p>
+          {current && (
+            <>
+              <div className="decl-group">
+                <span className="decl-label">데이터 범위 (RAG)</span>
+                <div className="decl-badges">
+                  {current.manifest.rag_scope.length ? (
+                    current.manifest.rag_scope.map((s) => <span key={s} className="decl-badge">{s}</span>)
+                  ) : (
+                    <span className="decl-empty">선언 없음</span>
+                  )}
+                </div>
+              </div>
+              <div className="decl-group">
+                <span className="decl-label">허용 도구 (MCP)</span>
+                <div className="decl-badges">
+                  {current.manifest.mcp_allow.length ? (
+                    current.manifest.mcp_allow.map((s) => <span key={s} className="decl-badge tool">{s}</span>)
+                  ) : (
+                    <span className="decl-empty">선언 없음</span>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+
+        {/* MCP descriptor tools */}
+        <section className="panel">
+          <h2 className="panel-title"><IconTool size={17} /> MCP descriptor</h2>
+          <p className="panel-note">노하우=SKILL · 도구=MCP · 모델=LiteLLM 계약 중 도구 선언.</p>
+          {current && (
+            <ul className="tool-list">
+              {current.mcp.tools.length ? (
+                current.mcp.tools.map((t) => (
+                  <li key={t.name}>
+                    <span className="tool-name">{t.name}</span>
+                    <span className="tool-status">{t.status}</span>
+                  </li>
+                ))
+              ) : (
+                <li className="decl-empty">선언된 도구 없음</li>
+              )}
+            </ul>
+          )}
+          {current?.hasSkill && <p className="skill-note">📘 SKILL.md 포함(노하우)</p>}
+        </section>
+
+        {/* 버전 목록 */}
+        <section className="panel">
+          <h2 className="panel-title"><IconLayers size={17} /> 버전</h2>
+          <div className="version-list">
+            {versions.map((v) => (
+              <div key={v.version} className="version-row">
+                <span className="version-id">{v.version}</span>
+                {v.version === app.currentVersion && <span className="version-current">현재</span>}
+                <span className={STATUS_BADGE[v.status]}>● {STATUS_LABEL[v.status]}</span>
+                <span className="version-kind">{v.kind === "build" ? "빌드형" : "단일"}</span>
+                <span className="version-date">
+                  {new Date(v.submittedAt).toLocaleDateString("ko-KR")}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {preview && current && (
+        <AppPreviewModal
+          appId={appId}
+          name={app.name}
+          version={current.version}
+          onClose={() => setPreview(false)}
+        />
+      )}
+    </div>
+  );
+}
