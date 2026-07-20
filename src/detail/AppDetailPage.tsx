@@ -32,6 +32,8 @@ export default function AppDetailPage() {
   const current = versions.find((v) => v.version === app.currentVersion) || versions[0];
   const isCompany = app.access === "company";
   const isLocal = current?.kind === "local";
+  const isHosted = current?.manifest?.runtime === "hosted"; // 서버 호스팅(URL 발급)
+  const hostedUrl = `/apps/${encodeURIComponent(appId)}/`; // 게시된 호스팅 앱 공개 URL
   const downloadUrl = current
     ? `/api/apps/${encodeURIComponent(appId)}/download?version=${encodeURIComponent(current.version)}`
     : "";
@@ -70,12 +72,17 @@ export default function AppDetailPage() {
                 <IconPlay size={16} /> 미리보기
               </button>
             )}
-            {current && isLocal && current.hasDownload && (
+            {current && isHosted && (
+              <a className="btn-primary" href={hostedUrl} target="_blank" rel="noreferrer">
+                <IconPlay size={16} /> 앱 열기 ↗
+              </a>
+            )}
+            {current && isLocal && !isHosted && current.hasDownload && (
               <a className="btn-secondary" href={downloadUrl}>
                 <IconPlay size={16} /> 패키지 ZIP 다운로드
               </a>
             )}
-            {current && isLocal && !current.hasDownload && current.manifest.source_url && (
+            {current && isLocal && !isHosted && !current.hasDownload && current.manifest.source_url && (
               <a className="btn-secondary" href={current.manifest.source_url} target="_blank" rel="noreferrer">
                 <IconPlay size={16} /> 소스 열기 (GitHub/HF)
               </a>
@@ -98,8 +105,25 @@ export default function AppDetailPage() {
       </header>
 
       <div className="detail-grid">
+        {/* 서버 호스팅 앱: 공개 URL 노출 */}
+        {isHosted && current && (
+          <section className="panel">
+            <h2 className="panel-title"><IconLayers size={17} /> 서버 호스팅 앱</h2>
+            <p className="panel-note">
+              승인·게시되면 스토어 서버가 이 앱을 호스팅합니다. 아래 <b>공개 URL</b>로 누구나 브라우저에서 바로 실행합니다.
+            </p>
+            <p className="skill-note" style={{ fontSize: 15 }}>
+              🔗 <a href={hostedUrl} target="_blank" rel="noreferrer"><b>{hostedUrl}</b></a>
+            </p>
+            <div className="decl-badges">
+              {(current.manifest.requires_key || []).map((k) => <span key={k} className="decl-badge tool">key: {k}</span>)}
+              {(current.manifest.models || []).map((m) => <span key={m} className="decl-badge">model: {m}</span>)}
+            </div>
+          </section>
+        )}
+
         {/* 로컬 실행 앱: 실행·다운로드 안내 */}
-        {isLocal && current && (
+        {isLocal && !isHosted && current && (
           <section className="panel">
             <h2 className="panel-title"><IconLayers size={17} /> 로컬 실행 앱</h2>
             <p className="panel-note">
