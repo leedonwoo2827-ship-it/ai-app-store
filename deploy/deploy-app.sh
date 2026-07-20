@@ -60,13 +60,15 @@ log "build (APP_BASE=/apps/$APP_ID/) …"; APP_BASE="/apps/$APP_ID/" npm run bui
 PORT="$(node -e 'const net=require("net");(async()=>{for(let p=5200;p<6000;p++){const ok=await new Promise(r=>{const s=net.createServer();s.once("error",()=>r(false));s.once("listening",()=>s.close(()=>r(true)));s.listen(p,"127.0.0.1");});if(ok){console.log(p);return;}}process.exit(1);})()')"
 [[ -n "$PORT" ]] || { echo "[deploy] 가용 포트 없음"; exit 1; }
 
-# .env: PORT 주입(키는 관리자가 별도 관리 — .env.example 플레이스홀더 유지)
+# .env: PORT + NODE_ENV=production 주입(키는 관리자가 별도 관리 — .env.example 플레이스홀더 유지)
+#  ★ NODE_ENV=production 필수: 없으면 앱이 Vite 개발모드로 떠서 외부 Host 를 403 으로 막는다.
 [[ -f .env ]] || { [[ -f .env.example ]] && cp .env.example .env || touch .env; }
 if grep -q '^PORT=' .env; then sed -i "s/^PORT=.*/PORT=$PORT/" .env; else echo "PORT=$PORT" >> .env; fi
+if grep -q '^NODE_ENV=' .env; then sed -i "s/^NODE_ENV=.*/NODE_ENV=production/" .env; else echo "NODE_ENV=production" >> .env; fi
 
 log "pm2 start app-$APP_ID (port $PORT) …"
 pm2 delete "app-$APP_ID" 2>/dev/null || true
-pm2 start dist/server.cjs --name "app-$APP_ID"
+NODE_ENV=production pm2 start dist/server.cjs --name "app-$APP_ID"
 pm2 save
 
 # nginx 경로 프록시 snippet (스토어 server 블록의 include 로 자동 반영)
