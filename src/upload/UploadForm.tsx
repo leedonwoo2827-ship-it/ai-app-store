@@ -173,7 +173,7 @@ export default function UploadForm() {
       {/* ── GitHub에서 가져오기 (드래그/붙여넣기) ── */}
       <section className="gh-card">
         <h2 className="section-title"><IconBox size={18} /> GitHub에서 가져오기</h2>
-        <p className="panel-note">정적 앱만 지원합니다 — 자체완결 <code>index.html</code> 또는 <code>dist/index.html</code>을 포함한 공개 저장소. 빌드·서버가 필요한 앱은 안내와 함께 거절됩니다.</p>
+        <p className="panel-note">공개 GitHub 저장소를 가져옵니다. <b>정적 앱</b>(자체완결 <code>index.html</code>/<code>dist</code>)은 물론, <code>app.yaml</code>에 <code>runtime: local</code> 또는 <code>hosted</code>를 선언한 <b>로컬 실행·서버 호스팅 앱</b>도 지원합니다. (그 외 빌드·서버형은 안내와 함께 거절)</p>
         <div
           className={ghDrag ? "gh-drop drag" : "gh-drop"}
           onDragOver={(e) => { e.preventDefault(); setGhDrag(true); }}
