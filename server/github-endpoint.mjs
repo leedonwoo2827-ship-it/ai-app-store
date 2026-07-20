@@ -140,8 +140,9 @@ export async function handleIngestGithub(req, res) {
   // 로컬 실행 앱 여부: 요청 플래그(body.runtime/local) 또는 번들 app.yaml 의 runtime: local 선언.
   const bundleAppYaml = files.find((f) => String(f.path || "").split("/").pop() === "app.yaml");
   const declaresLocal =
-    bundleAppYaml && /(^|\n)\s*runtime:\s*["']?local\b/.test(bundleAppYaml.content);
-  const wantLocal = body.runtime === "local" || body.local === true || declaresLocal;
+    bundleAppYaml && /(^|\n)\s*runtime:\s*["']?(local|hosted)\b/.test(bundleAppYaml.content);
+  const wantLocal =
+    body.runtime === "local" || body.runtime === "hosted" || body.local === true || declaresLocal;
 
   // 정적앱만 실행 가능 — local 이 아니면 서버/빌드형 거절(기존 정책 유지).
   if (!wantLocal) {

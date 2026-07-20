@@ -90,7 +90,7 @@ export async function ingestCore(opts) {
 
   // 2.5) 로컬 실행 앱 — 스토어는 실행 안 함. 메타 + 불투명 다운로드 ZIP 저장.
   //  local ZIP 업로드(forceLocal)면 매니페스트에 runtime 이 없어도 로컬로 취급/보정.
-  if (manifest.runtime === "local" || opts.forceLocal) {
+  if (manifest.runtime === "local" || manifest.runtime === "hosted" || opts.forceLocal) {
     if (!manifest.runtime) manifest.runtime = "local";
     return ingestLocal({ opts, manifest, mcp, bundleFiles, providedMcp });
   }
