@@ -7,6 +7,9 @@ import { getUser } from "./users.mjs";
 const COOKIE = "store_token";
 const MAX_AGE = 7 * 24 * 60 * 60; // 7d(초)
 const isProd = process.env.NODE_ENV === "production";
+// Secure 쿠키는 HTTPS 에서만 유효. IP+HTTP 데모에서는 꺼야 로그인 쿠키가 전송된다.
+// HTTPS(도메인+certbot) 붙이면 COOKIE_SECURE=1 로 켠다.
+const cookieSecure = process.env.COOKIE_SECURE === "1";
 
 // JWT_SECRET: 프로덕션 필수(미설정 시 起動 실패). dev 는 불안전 폴백.
 function secret() {
@@ -22,12 +25,12 @@ export function signToken(user) {
 
 export function setAuthCookie(token) {
   const flags = [`${COOKIE}=${token}`, "HttpOnly", "Path=/", `Max-Age=${MAX_AGE}`, "SameSite=Lax"];
-  if (isProd) flags.push("Secure"); // HTTPS 전용(VPS)
+  if (cookieSecure) flags.push("Secure"); // HTTPS 전용(VPS)
   return flags.join("; ");
 }
 export function clearAuthCookie() {
   const flags = [`${COOKIE}=`, "HttpOnly", "Path=/", "Max-Age=0", "SameSite=Lax"];
-  if (isProd) flags.push("Secure");
+  if (cookieSecure) flags.push("Secure");
   return flags.join("; ");
 }
 
