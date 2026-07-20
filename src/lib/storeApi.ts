@@ -132,6 +132,41 @@ export async function installApp(appId: string) {
   );
 }
 
+// ── 앱 신청(사용자별 사용 요청) — 신청→관리자 승인→URL 부여 ──
+export type AccessStatus = "none" | "pending" | "approved" | "rejected";
+export async function requestAccess(appId: string) {
+  return j<{ status: AccessStatus }>(
+    await fetch(`/api/apps/${encodeURIComponent(appId)}/request`, { method: "POST" })
+  );
+}
+export async function fetchMyAccess(appId: string) {
+  return j<{ status: AccessStatus }>(
+    await fetch(`/api/apps/${encodeURIComponent(appId)}/access`)
+  );
+}
+export interface AccessRequest {
+  appId: string;
+  uid: string;
+  status: AccessStatus;
+  requestedAt: number;
+  decidedBy?: string;
+  decidedAt?: number;
+  appName: string;
+}
+export async function fetchRequests(status?: string) {
+  const q = status ? `?status=${encodeURIComponent(status)}` : "";
+  return j<{ requests: AccessRequest[] }>(await fetch(`/api/admin/requests${q}`));
+}
+export async function decideRequest(appId: string, uid: string, decision: "approved" | "rejected") {
+  return j<{ ok: boolean; status?: AccessStatus }>(
+    await fetch(`/api/admin/requests/${encodeURIComponent(appId)}/${encodeURIComponent(uid)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision }),
+    })
+  );
+}
+
 // ── 그룹 A: 인입 ──
 export async function ingestUpload(payload: IngestPayload) {
   return j<IngestResult>(

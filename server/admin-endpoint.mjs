@@ -14,6 +14,8 @@ import {
   removeApp,
   getApp,
   getVersion,
+  listRequests,
+  decideAccess,
 } from "./registry.mjs";
 import { deleteVersion, deleteAppFiles, versionDir } from "./bundleStore.mjs";
 
@@ -37,6 +39,20 @@ function maybeAutoDeploy(appId, version) {
 
 export function handleQueue(req, res) {
   return sendJson(res, 200, queue());
+}
+
+// 앱 신청 승인 — 사용자별 앱 사용 요청 목록(?status= 로 필터).
+export function handleRequestsList(req, res) {
+  const status = new URL(req.url, "http://localhost").searchParams.get("status") || undefined;
+  return sendJson(res, 200, { requests: listRequests(status) });
+}
+// 신청 결정 — {decision: "approved"|"rejected"}.
+export async function handleDecideRequest(req, res, params) {
+  let body;
+  try { body = await readJson(req); } catch { return sendJson(res, 400, { error: "invalid_request" }); }
+  const r = decideAccess(params.appId, params.uid, body?.decision, req.user?.id);
+  if (!r.ok) return sendJson(res, 404, r);
+  return sendJson(res, 200, r);
 }
 
 export async function handleTransition(req, res, params) {

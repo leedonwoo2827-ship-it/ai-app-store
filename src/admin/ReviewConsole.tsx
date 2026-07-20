@@ -4,8 +4,11 @@ import {
   fetchQueue,
   transitionVersion,
   deleteVersion,
+  fetchRequests,
+  decideRequest,
   type Queue,
   type QueueRow,
+  type AccessRequest,
 } from "../lib/storeApi";
 import { STATUS_BADGE, STATUS_LABEL, TRANSITION_BUTTONS } from "../lib/lifecycle";
 import { Donut, StatTile } from "../viz";
@@ -15,14 +18,25 @@ import { IconShield } from "../lib/icons";
 // 전이 규칙은 서버 TRANSITIONS 가 강제(위반 시 409) — 프론트는 표시만.
 export default function ReviewConsole() {
   const [queue, setQueue] = useState<Queue | null>(null);
+  const [requests, setRequests] = useState<AccessRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     fetchQueue()
       .then(setQueue)
       .catch(() => setError("큐를 불러오지 못했습니다. dev 서버 확인."));
+    fetchRequests().then((r) => setRequests(r.requests)).catch(() => {});
   }, []);
   useEffect(() => reload(), [reload]);
+
+  async function decide(r: AccessRequest, decision: "approved" | "rejected") {
+    try {
+      await decideRequest(r.appId, r.uid, decision);
+      reload();
+    } catch {
+      alert("신청 처리에 실패했습니다.");
+    }
+  }
 
   async function act(row: QueueRow, to: AppStatus, needReason?: boolean) {
     let reason: string | undefined;
@@ -124,6 +138,38 @@ export default function ReviewConsole() {
           <StatTile value={queue.published.length} label="게시됨" />
           <StatTile value={queue.approved.length} label="게시 대기" />
         </div>
+      </section>
+
+      {/* 앱 신청 승인 — 사용자별 앱 사용 요청 */}
+      <section className="admin-section">
+        <h2 className="admin-section-title">
+          앱 신청 승인 <span className="admin-count">{requests.filter((r) => r.status === "pending").length}</span>
+        </h2>
+        {requests.length === 0 ? (
+          <p className="admin-empty">사용자 신청이 없습니다.</p>
+        ) : (
+          <div className="admin-list">
+            {requests.map((r) => (
+              <div key={r.appId + r.uid} className="admin-row">
+                <span className="admin-row-name">
+                  {r.appName} <span className="admin-row-ver">신청자 {r.uid}</span>
+                </span>
+                <span className="admin-row-meta">{new Date(r.requestedAt).toLocaleString("ko-KR")}</span>
+                <div className="admin-row-right">
+                  <span className={`badge ${r.status === "approved" ? "badge-success" : "badge-neutral"}`}>
+                    {r.status === "approved" ? "승인됨" : r.status === "rejected" ? "거절됨" : "대기"}
+                  </span>
+                  {r.status === "pending" && (
+                    <div className="admin-actions">
+                      <button className="btn-primary" onClick={() => decide(r, "approved")}>승인</button>
+                      <button className="btn-danger-pill" onClick={() => decide(r, "rejected")}>거절</button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {section("심사 대기", queue.review, "심사 대기 중인 앱이 없습니다. 업로드하면 여기에 표시됩니다.")}

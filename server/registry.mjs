@@ -24,7 +24,7 @@ export const TRANSITIONS = {
   rejected: [],
 };
 
-let state = null; // { apps: [], versions: [], coordinates: [] }
+let state = null; // { apps: [], versions: [], coordinates: [], requests: [] }
 
 function load() {
   if (state) return state;
@@ -36,9 +36,10 @@ function load() {
       apps: Array.isArray(parsed.apps) ? parsed.apps : [],
       versions: Array.isArray(parsed.versions) ? parsed.versions : [],
       coordinates: Array.isArray(parsed.coordinates) ? parsed.coordinates : [],
+      requests: Array.isArray(parsed.requests) ? parsed.requests : [],
     };
   } catch {
-    state = { apps: [], versions: [], coordinates: [] };
+    state = { apps: [], versions: [], coordinates: [], requests: [] };
   }
   return state;
 }
@@ -281,6 +282,7 @@ export function removeApp(appId) {
   s.versions = s.versions.filter((v) => v.appId !== appId);
   s.apps = s.apps.filter((a) => a.appId !== appId);
   s.coordinates = s.coordinates.filter((c) => c.appId !== appId);
+  s.requests = s.requests.filter((r) => r.appId !== appId);
   save();
 }
 
@@ -450,8 +452,49 @@ export function appDetail(appId) {
   return { app, versions: listVersions(appId) };
 }
 
+// ── 앱 신청(사용자별 사용 요청) — 신청→관리자 승인→URL 부여 ──
+//   requests: [{ appId, uid, status: "pending"|"approved"|"rejected", requestedAt, decidedBy?, decidedAt? }]
+export function requestAccess(appId, uid) {
+  const s = load();
+  let r = s.requests.find((x) => x.appId === appId && x.uid === uid);
+  if (r) {
+    // 거절된 건 재신청 시 다시 pending 으로.
+    if (r.status === "rejected") { r.status = "pending"; r.requestedAt = Date.now(); r.decidedBy = undefined; r.decidedAt = undefined; save(); }
+    return r;
+  }
+  r = { appId, uid, status: "pending", requestedAt: Date.now() };
+  s.requests.push(r);
+  save();
+  return r;
+}
+// 사용자의 앱 접근 상태: "none" | "pending" | "approved" | "rejected".
+export function getAccessStatus(appId, uid) {
+  const r = load().requests.find((x) => x.appId === appId && x.uid === uid);
+  return r ? r.status : "none";
+}
+// 관리자 결정: decision = "approved" | "rejected".
+export function decideAccess(appId, uid, decision, decidedBy) {
+  const s = load();
+  const r = s.requests.find((x) => x.appId === appId && x.uid === uid);
+  if (!r) return { ok: false, error: "not_found" };
+  r.status = decision === "approved" ? "approved" : "rejected";
+  r.decidedBy = decidedBy || "";
+  r.decidedAt = Date.now();
+  save();
+  return { ok: true, status: r.status };
+}
+// 관리자 콘솔: 신청 목록(앱 표시정보 조인). status 로 필터 가능.
+export function listRequests(status) {
+  const s = load();
+  const byId = new Map(s.apps.map((a) => [a.appId, a]));
+  return s.requests
+    .filter((r) => !status || r.status === status)
+    .map((r) => ({ ...r, appName: byId.get(r.appId)?.name || r.appId }))
+    .sort((a, b) => b.requestedAt - a.requestedAt);
+}
+
 // 테스트/시드용: 전체 초기화.
 export function _reset() {
-  state = { apps: [], versions: [], coordinates: [] };
+  state = { apps: [], versions: [], coordinates: [], requests: [] };
   save();
 }

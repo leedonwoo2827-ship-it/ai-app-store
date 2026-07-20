@@ -16,6 +16,8 @@ import {
   install,
   getCoordinate,
   touchCoordinate,
+  requestAccess,
+  getAccessStatus,
 } from "./registry.mjs";
 import { manifestToYaml } from "./manifest.mjs";
 import { listBundle, readBundleText, readDownloadBlob } from "./bundleStore.mjs";
@@ -168,6 +170,18 @@ export async function handleInstall(req, res, params) {
   const n = install(params.appId);
   if (n == null) return sendJson(res, 404, { error: "not_found" });
   return sendJson(res, 200, { installs: n });
+}
+
+// 앱 신청 — 로그인 사용자가 이 앱 사용을 요청(pending). 관리자 승인 시 URL 부여.
+export async function handleRequestAccess(req, res, params) {
+  if (!getApp(params.appId)) return sendJson(res, 404, { error: "not_found" });
+  const r = requestAccess(params.appId, req.user.id);
+  return sendJson(res, 200, { status: r.status });
+}
+// 내 앱 접근 상태 — "none"|"pending"|"approved"|"rejected". 관리자는 항상 approved.
+export function handleMyAccess(req, res, params) {
+  const status = req.user?.role === "admin" ? "approved" : getAccessStatus(params.appId, req.user.id);
+  return sendJson(res, 200, { status });
 }
 
 // local 앱 다운로드 ZIP(불투명 블롭) 서빙 — 권한 인정된 사용자만 원파일을 받는다.

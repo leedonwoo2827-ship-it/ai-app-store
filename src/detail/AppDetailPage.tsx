@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { AppVersion, StoreApp } from "@shared/contracts";
-import { fetchAppDetail, installApp } from "../lib/storeApi";
+import { fetchAppDetail, installApp, fetchMyAccess, requestAccess, type AccessStatus } from "../lib/storeApi";
 import { STATUS_BADGE, STATUS_LABEL } from "../lib/lifecycle";
 import { AppIcon, IconArrowLeft, IconPlay, IconSpark, IconTool, IconDatabase, IconLayers } from "../lib/icons";
 import AppPreviewModal from "../preview/AppPreviewModal";
@@ -14,16 +14,29 @@ export default function AppDetailPage() {
   const [preview, setPreview] = useState(false);
   const [installs, setInstalls] = useState<number | null>(null);
   const [added, setAdded] = useState(false);
+  const [access, setAccess] = useState<AccessStatus>("none"); // 앱 신청 상태
+  const [reqBusy, setReqBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
     fetchAppDetail(appId)
       .then((d) => alive && (setData(d), setInstalls(d.app.installs)))
       .catch(() => alive && setError("앱을 찾을 수 없습니다."));
+    fetchMyAccess(appId).then((a) => alive && setAccess(a.status)).catch(() => {});
     return () => {
       alive = false;
     };
   }, [appId]);
+
+  async function doRequest() {
+    setReqBusy(true);
+    try {
+      const r = await requestAccess(appId);
+      setAccess(r.status);
+    } finally {
+      setReqBusy(false);
+    }
+  }
 
   if (error) return <div className="detail"><p className="empty">{error} <Link to="/">← 카탈로그</Link></p></div>;
   if (!data) return <div className="detail"><p className="empty">불러오는 중…</p></div>;
@@ -72,10 +85,20 @@ export default function AppDetailPage() {
                 <IconPlay size={16} /> 미리보기
               </button>
             )}
-            {current && isHosted && (
+            {current && isHosted && access === "approved" && (
               <a className="btn-primary" href={hostedUrl} target="_blank" rel="noreferrer">
                 <IconPlay size={16} /> 앱 열기 ↗
               </a>
+            )}
+            {current && isHosted && access === "pending" && (
+              <button className="btn-secondary" disabled>
+                <IconSpark size={16} /> 승인 대기중…
+              </button>
+            )}
+            {current && isHosted && (access === "none" || access === "rejected") && (
+              <button className="btn-primary" onClick={doRequest} disabled={reqBusy}>
+                <IconSpark size={16} /> {reqBusy ? "신청 중…" : access === "rejected" ? "다시 신청" : "앱 신청"}
+              </button>
             )}
             {current && isLocal && !isHosted && current.hasDownload && (
               <a className="btn-secondary" href={downloadUrl}>
@@ -110,11 +133,21 @@ export default function AppDetailPage() {
           <section className="panel">
             <h2 className="panel-title"><IconLayers size={17} /> 서버 호스팅 앱</h2>
             <p className="panel-note">
-              승인·게시되면 스토어 서버가 이 앱을 호스팅합니다. 아래 <b>공개 URL</b>로 누구나 브라우저에서 바로 실행합니다.
+              스토어 서버가 호스팅합니다. 사용하려면 <b>앱 신청 → 관리자 승인</b> 후 공개 URL이 열립니다.
             </p>
-            <p className="skill-note" style={{ fontSize: 15 }}>
-              🔗 <a href={hostedUrl} target="_blank" rel="noreferrer"><b>{hostedUrl}</b></a>
-            </p>
+            {access === "approved" ? (
+              <p className="skill-note" style={{ fontSize: 15 }}>
+                🔗 <a href={hostedUrl} target="_blank" rel="noreferrer"><b>{hostedUrl}</b></a>
+              </p>
+            ) : (
+              <p className="skill-note">
+                🔒 {access === "pending"
+                  ? "승인 대기중 — 관리자 승인 후 URL이 표시됩니다."
+                  : access === "rejected"
+                  ? "신청이 거절되었습니다. 다시 신청할 수 있습니다."
+                  : "아직 신청 전입니다. 위 ‘앱 신청’을 누르고 승인되면 URL이 표시됩니다."}
+              </p>
+            )}
             <div className="decl-badges">
               {(current.manifest.requires_key || []).map((k) => <span key={k} className="decl-badge tool">key: {k}</span>)}
               {(current.manifest.models || []).map((m) => <span key={m} className="decl-badge">model: {m}</span>)}

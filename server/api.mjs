@@ -7,10 +7,10 @@ import { handleIngestPush, handleIngestUpload } from "./ingest-endpoint.mjs";
 import { handleIngestGithub } from "./github-endpoint.mjs";
 import {
   handleCatalog, handleAppDetail, handleManifest, handleMcp, handleBundle,
-  handleRegistryIndex, handleInstall, handleDownload,
+  handleRegistryIndex, handleInstall, handleDownload, handleRequestAccess, handleMyAccess,
 } from "./catalog-endpoint.mjs";
 import { handleResolveCoordinate } from "./coordinate-endpoint.mjs";
-import { handleQueue, handleTransition, handleDeleteVersion, handleDeleteApp } from "./admin-endpoint.mjs";
+import { handleQueue, handleTransition, handleDeleteVersion, handleDeleteApp, handleRequestsList, handleDecideRequest } from "./admin-endpoint.mjs";
 import { handleMyApps } from "./mypage-endpoint.mjs";
 import {
   handleLogin, handleLogout, handleMe,
@@ -57,10 +57,16 @@ const ROUTES = [
   // 좌표 해석 → 권한 확인 → 단기 다운로드 토큰(AI Works 하네스가 호출)
   { m: "GET", p: "/api/coordinates/:coordinateId/resolve", h: handleResolveCoordinate, role: "viewer" },
   { m: "POST", p: "/api/apps/:appId/install", h: handleInstall, role: "viewer" },
+  // 앱 신청(사용자별 사용 요청) + 내 접근 상태
+  { m: "POST", p: "/api/apps/:appId/request", h: handleRequestAccess, role: "viewer" },
+  { m: "GET", p: "/api/apps/:appId/access", h: handleMyAccess, role: "viewer" },
   { m: "GET", p: "/api/apps/:appId", h: handleAppDetail, role: "viewer" },
 
   // 그룹 C — 관리자(admin)
   { m: "GET", p: "/api/admin/queue", h: handleQueue, role: "admin" },
+  // 앱 신청 승인
+  { m: "GET", p: "/api/admin/requests", h: handleRequestsList, role: "admin" },
+  { m: "POST", p: "/api/admin/requests/:appId/:uid", h: handleDecideRequest, role: "admin" },
   { m: "POST", p: "/api/admin/apps/:appId/versions/:version/transition", h: handleTransition, role: "admin" },
   { m: "DELETE", p: "/api/admin/apps/:appId/versions/:version", h: handleDeleteVersion, role: "admin" },
   { m: "DELETE", p: "/api/admin/apps/:appId", h: handleDeleteApp, role: "admin" },
