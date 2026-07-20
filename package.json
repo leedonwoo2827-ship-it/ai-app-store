@@ -9,10 +9,15 @@
     "dev": "vite",
     "dev:bundle": "node server/bundleServer.mjs",
     "seed": "node server/seed.mjs",
+    "seed:users": "node server/seed-users.mjs",
+    "reset": "node server/reset.mjs",
     "build": "tsc && vite build",
+    "start": "node server/standalone.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "jsonwebtoken": "^9.0.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0"

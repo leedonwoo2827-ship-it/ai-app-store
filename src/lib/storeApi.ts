@@ -10,6 +10,8 @@ import type {
   RegistryIndex,
   StoreApp,
   AppVersion,
+  User,
+  Role,
 } from "@shared/contracts";
 
 async function j<T>(res: Response): Promise<T> {
@@ -103,6 +105,95 @@ export async function ingestUpload(payload: IngestPayload) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     })
+  );
+}
+export interface GithubIngest {
+  url: string;
+  name?: string;
+  division?: string;
+  access?: "department" | "company";
+  desc?: string;
+  tags?: string[];
+}
+export async function ingestGithub(payload: GithubIngest) {
+  return j<IngestResult & { sourceUrl?: string; branch?: string }>(
+    await fetch(`/api/ingest/github`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  );
+}
+
+// ── 인증 ──
+export async function apiLogin(id: string, password: string) {
+  return j<{ user: User }>(
+    await fetch(`/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, password }),
+    })
+  );
+}
+export async function apiLogout() {
+  await fetch(`/api/auth/logout`, { method: "POST" });
+}
+export async function apiMe(): Promise<User | null> {
+  const res = await fetch(`/api/auth/me`);
+  if (res.status === 401) return null;
+  if (!res.ok) throw new ApiError(res.status, undefined);
+  const data = (await res.json()) as { user: User };
+  return data.user;
+}
+
+// ── 마이페이지 ──
+export interface MyAppVersion {
+  version: string;
+  status: AppStatus;
+  kind: "single-html" | "build";
+  submittedAt: number;
+  reason?: string;
+}
+export interface MyApp {
+  appId: string;
+  name: string;
+  division: string;
+  access: "department" | "company";
+  desc: string;
+  installs: number;
+  currentVersion: string | null;
+  updatedAt: number;
+  versions: MyAppVersion[];
+}
+export async function fetchMine() {
+  return j<{ apps: MyApp[] }>(await fetch(`/api/mine`));
+}
+
+// ── 관리자: 사용자 관리 ──
+export async function fetchUsers() {
+  return j<{ users: User[] }>(await fetch(`/api/admin/users`));
+}
+export async function createUser(u: { id: string; name?: string; role: Role; password?: string }) {
+  return j<{ user: User }>(
+    await fetch(`/api/admin/users`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(u),
+    })
+  );
+}
+export async function updateUser(id: string, patch: { name?: string; role?: Role; password?: string }) {
+  return j<{ user: User }>(
+    await fetch(`/api/admin/users/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    })
+  );
+}
+export async function removeUser(id: string) {
+  return j<{ ok: boolean }>(
+    await fetch(`/api/admin/users/${encodeURIComponent(id)}`, { method: "DELETE" })
   );
 }
 

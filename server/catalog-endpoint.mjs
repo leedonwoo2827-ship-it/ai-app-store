@@ -20,9 +20,11 @@ import { listBundle, readBundleText } from "./bundleStore.mjs";
 
 const BUNDLE_PORT = 5182;
 
-// 번들 오리진을 요청 Host 에서 유도한다(loopback·LAN 모두 동작).
-// 예: 브라우저가 http://192.168.0.9:5180 로 접속 → runUrl 은 http://192.168.0.9:5182/…
-function bundleOrigin(req) {
+// 번들 URL prefix.
+// - 프로덕션(standalone): 동일 오리진 `/_bundle`(Nginx 한 블록, 별도 포트 불필요).
+// - dev/LAN: 별도 오리진 번들 서버(:5182) — 요청 Host 에서 유도(loopback·LAN 모두 동작).
+function bundlePrefix(req) {
+  if (process.env.NODE_ENV === "production") return "/_bundle";
   const host = String(req.headers.host || "127.0.0.1:5180").split(":")[0];
   return `http://${host}:${BUNDLE_PORT}`;
 }
@@ -107,7 +109,7 @@ export function handleBundle(req, res, params) {
       kind: "build",
       entry: v.entry,
       checksum: v.checksum,
-      runUrl: `${bundleOrigin(req)}/${params.appId}/${v.version}/${v.entry}`,
+      runUrl: `${bundlePrefix(req)}/${params.appId}/${v.version}/${v.entry}`,
       files,
     })
   );

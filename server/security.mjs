@@ -72,5 +72,14 @@ export function rateLimitStub(/* req, res */) {
   return true;
 }
 
-// API 핸들러 앞에 거치는 보안 체인.
+// same-origin 가드(LAN·프로덕션용) — localhost 강제 없이 Origin.host===Host 만 확인(CSRF 최소 방어).
+// 프로덕션은 로그인(쿠키)+역할이 실제 게이트이고, 이건 cross-site 쓰기 차단용.
+export function sameOriginGuard(req, res) {
+  if (!sameOriginHost(req)) return deny(res, "bad_origin");
+  return true;
+}
+
+// dev(로컬 전용) 체인: loopback + localhost Origin/Host.
 export const securityStubs = [authStub, corsStub, rateLimitStub];
+// LAN·프로덕션 체인: same-origin 만(도메인 무관). 로그인/역할이 주 게이트.
+export const sameOriginStubs = [sameOriginGuard, rateLimitStub];

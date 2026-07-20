@@ -33,7 +33,16 @@ export type AppStatus =
 export type BundleKind = "single-html" | "build";
 
 // 인입 출처.
-export type IngestSource = "push" | "upload";
+export type IngestSource = "push" | "upload" | "github";
+
+// 로그인 사용자(공개 형태 — passwordHash 제외). 저장은 data/users.json.
+export interface User {
+  id: string; // username(로그인 아이디), PK
+  name: string;
+  role: Role;
+  createdAt: number;
+  updatedAt: number;
+}
 
 // ── 앱 매니페스트(app.yaml) — 빌더 manifest.ts 와 동일 스키마 ──
 export interface Manifest {
@@ -95,6 +104,7 @@ export interface AppVersion {
   fileCount: number;
   checksum: string; // "sha256:…" 번들 무결성
   source: IngestSource;
+  sourceUrl?: string; // github 인입 시 원본 repo URL
   reason?: string; // 반려 사유
   submittedAt: number;
   updatedAt: number;

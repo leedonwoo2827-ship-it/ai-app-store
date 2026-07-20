@@ -130,6 +130,7 @@ export function upsertVersion(meta) {
     fileCount: meta.fileCount,
     checksum: meta.checksum,
     source: meta.source,
+    sourceUrl: meta.sourceUrl,
     submittedAt: now,
     updatedAt: now,
   };
@@ -328,6 +329,28 @@ export function queue() {
     rejected: rows.filter((r) => r.status === "rejected"),
     draft: rows.filter((r) => r.status === "draft"),
   };
+}
+
+// 마이페이지: creator(로그인 아이디)의 앱 + 각 앱의 버전 상태 요약.
+export function listByCreator(creator) {
+  const s = load();
+  return s.apps
+    .filter((a) => a.creator === creator)
+    .map((a) => ({
+      appId: a.appId,
+      name: a.name,
+      division: a.division,
+      access: a.access,
+      desc: a.desc,
+      installs: a.installs,
+      currentVersion: a.currentVersion,
+      updatedAt: a.updatedAt,
+      versions: s.versions
+        .filter((v) => v.appId === a.appId)
+        .sort((x, y) => y.submittedAt - x.submittedAt)
+        .map((v) => ({ version: v.version, status: v.status, kind: v.kind, submittedAt: v.submittedAt, reason: v.reason })),
+    }))
+    .sort((x, y) => y.updatedAt - x.updatedAt);
 }
 
 // 앱 상세: 앱 + 버전 목록.

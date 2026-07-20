@@ -1,31 +1,26 @@
-// 마운트 가능한 API 레이어 — 라우터(메서드 + :param 경로 매칭) + 보안 체인.
-// dev: Vite 미들웨어가 createApiRouter() 를 마운트. 운영: standalone.mjs 가 같은 라우터를 재사용.
-// 빌더 server/api.mjs 의 "마운트 가능한 레이어 + withSecurity" 정신을 계승하되,
-// :param 경로 때문에 connect prefix 매칭 대신 자체 라우터를 둔다.
-import { securityStubs } from "./security.mjs";
+// 마운트 가능한 API 레이어 — 라우터(메서드 + :param) + 네트워크 가드 + 로그인/역할 게이팅.
+// dev: Vite 미들웨어가 createApiRouter() 마운트. 운영: standalone.mjs 가 같은 라우터 재사용.
 import { getAuthProvider } from "./auth/provider.mjs";
+import { getCurrentUser } from "./auth/session.mjs";
 import { sendJson } from "./http.mjs";
 import { handleIngestPush, handleIngestUpload } from "./ingest-endpoint.mjs";
+import { handleIngestGithub } from "./github-endpoint.mjs";
 import {
-  handleCatalog,
-  handleAppDetail,
-  handleManifest,
-  handleMcp,
-  handleBundle,
-  handleRegistryIndex,
-  handleInstall,
+  handleCatalog, handleAppDetail, handleManifest, handleMcp, handleBundle,
+  handleRegistryIndex, handleInstall,
 } from "./catalog-endpoint.mjs";
+import { handleQueue, handleTransition, handleDeleteVersion, handleDeleteApp } from "./admin-endpoint.mjs";
+import { handleMyApps } from "./mypage-endpoint.mjs";
 import {
-  handleQueue,
-  handleTransition,
-  handleDeleteVersion,
-  handleDeleteApp,
-} from "./admin-endpoint.mjs";
+  handleLogin, handleLogout, handleMe,
+  handleUsersList, handleUserCreate, handleUserUpdate, handleUserDelete,
+} from "./auth-endpoint.mjs";
 
-// 시작 시 인증 프로바이더 확정(fail-closed) — 알 수 없는 AUTH_PROVIDER 면 여기서 throw.
 const auth = getAuthProvider();
 
-// "/api/apps/:appId/manifest" → 정규식 + 파라미터 이름.
+// 역할 위계: viewer < uploader < admin. route.role 은 "최소 필요 역할".
+const RANK = { viewer: 1, uploader: 2, admin: 3 };
+
 function compile(pattern) {
   const names = [];
   const rx = pattern.replace(/:[A-Za-z0-9_]+/g, (m) => {
@@ -35,43 +30,50 @@ function compile(pattern) {
   return { rx: new RegExp("^" + rx + "$"), names };
 }
 
-// 라우트 표. 위에서부터 첫 매칭. 구체 경로를 먼저(예: /manifest 를 /:appId 보다 먼저).
+// 라우트 표. role 없으면 공개(로그인 불필요). role 있으면 최소 역할 이상만.
+// 소비 계약(registry/manifest/mcp/bundle)도 로그인 뒤(같은 사이트 쿠키). 실 서비스-auth 는 C.
 const ROUTES = [
-  // 그룹 A — 인입
-  { m: "POST", p: "/api/ingest/push", h: handleIngestPush },
-  { m: "POST", p: "/api/ingest/upload", h: handleIngestUpload },
-  // 그룹 B — 카탈로그/소비
-  { m: "GET", p: "/api/catalog", h: handleCatalog },
-  { m: "GET", p: "/api/registry/index.json", h: handleRegistryIndex },
-  { m: "GET", p: "/api/apps/:appId/manifest", h: handleManifest },
-  { m: "GET", p: "/api/apps/:appId/mcp", h: handleMcp },
-  { m: "GET", p: "/api/apps/:appId/bundle", h: handleBundle },
-  { m: "POST", p: "/api/apps/:appId/install", h: handleInstall },
-  { m: "GET", p: "/api/apps/:appId", h: handleAppDetail },
-  // 그룹 C — 관리자
-  { m: "GET", p: "/api/admin/queue", h: handleQueue },
-  {
-    m: "POST",
-    p: "/api/admin/apps/:appId/versions/:version/transition",
-    h: handleTransition,
-  },
-  {
-    m: "DELETE",
-    p: "/api/admin/apps/:appId/versions/:version",
-    h: handleDeleteVersion,
-  },
-  { m: "DELETE", p: "/api/admin/apps/:appId", h: handleDeleteApp },
+  // 인증(공개 login, 나머지는 세션으로 자체 처리)
+  { m: "POST", p: "/api/auth/login", h: handleLogin },
+  { m: "POST", p: "/api/auth/logout", h: handleLogout },
+  { m: "GET", p: "/api/auth/me", h: handleMe },
+
+  // 그룹 A — 인입(uploader+)
+  { m: "POST", p: "/api/ingest/push", h: handleIngestPush, role: "uploader" },
+  { m: "POST", p: "/api/ingest/upload", h: handleIngestUpload, role: "uploader" },
+  { m: "POST", p: "/api/ingest/github", h: handleIngestGithub, role: "uploader" },
+
+  // 마이페이지(uploader+, 본인 것만)
+  { m: "GET", p: "/api/mine", h: handleMyApps, role: "uploader" },
+
+  // 그룹 B — 카탈로그/소비(viewer+)
+  { m: "GET", p: "/api/catalog", h: handleCatalog, role: "viewer" },
+  { m: "GET", p: "/api/registry/index.json", h: handleRegistryIndex, role: "viewer" },
+  { m: "GET", p: "/api/apps/:appId/manifest", h: handleManifest, role: "viewer" },
+  { m: "GET", p: "/api/apps/:appId/mcp", h: handleMcp, role: "viewer" },
+  { m: "GET", p: "/api/apps/:appId/bundle", h: handleBundle, role: "viewer" },
+  { m: "POST", p: "/api/apps/:appId/install", h: handleInstall, role: "viewer" },
+  { m: "GET", p: "/api/apps/:appId", h: handleAppDetail, role: "viewer" },
+
+  // 그룹 C — 관리자(admin)
+  { m: "GET", p: "/api/admin/queue", h: handleQueue, role: "admin" },
+  { m: "POST", p: "/api/admin/apps/:appId/versions/:version/transition", h: handleTransition, role: "admin" },
+  { m: "DELETE", p: "/api/admin/apps/:appId/versions/:version", h: handleDeleteVersion, role: "admin" },
+  { m: "DELETE", p: "/api/admin/apps/:appId", h: handleDeleteApp, role: "admin" },
+  // 사용자 관리(admin)
+  { m: "GET", p: "/api/admin/users", h: handleUsersList, role: "admin" },
+  { m: "POST", p: "/api/admin/users", h: handleUserCreate, role: "admin" },
+  { m: "PATCH", p: "/api/admin/users/:id", h: handleUserUpdate, role: "admin" },
+  { m: "DELETE", p: "/api/admin/users/:id", h: handleUserDelete, role: "admin" },
 ].map((r) => ({ ...r, ...compile(r.p) }));
 
-// 보안 체인(현재 loopback+Origin 스텁). 하나라도 false 면 차단.
 function passSecurity(req, res) {
-  for (const stub of auth.chain || securityStubs) {
+  for (const stub of auth.chain) {
     if (stub(req, res) !== true) return false;
   }
   return true;
 }
 
-// 라우터: (req,res,next) 미들웨어. /api/* 만 처리, 그 외는 next().
 export function createApiRouter() {
   return function router(req, res, next) {
     let pathname;
@@ -86,7 +88,16 @@ export function createApiRouter() {
       if (route.m !== req.method) continue;
       const match = route.rx.exec(pathname);
       if (!match) continue;
-      if (!passSecurity(req, res)) return; // 차단 시 stub 이 이미 응답
+      if (!passSecurity(req, res)) return; // 차단 시 stub 이 응답
+
+      // 로그인 사용자 주입(항상). 역할 게이팅.
+      req.user = getCurrentUser(req);
+      if (route.role) {
+        if (!req.user) return sendJson(res, 401, { error: "unauthenticated" });
+        if ((RANK[req.user.role] || 0) < RANK[route.role])
+          return sendJson(res, 403, { error: "forbidden", need: route.role });
+      }
+
       const params = {};
       route.names.forEach((n, i) => (params[n] = decodeURIComponent(match[i + 1])));
       try {
@@ -100,10 +111,8 @@ export function createApiRouter() {
         return;
       }
     }
-    // /api/ 인데 매칭 없음 → 404(next 로 흘리지 않음).
     return sendJson(res, 404, { error: "no_route", path: pathname });
   };
 }
 
-// 운영/독립 서버용 별칭(standalone.mjs 가 사용).
 export const HTTP_ROUTES = ROUTES;

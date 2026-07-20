@@ -4,8 +4,16 @@ dist-ssr
 *.local
 .DS_Store
 
-# 런타임 영속(스토어 데이터 · 번들) — 저장소에 커밋하지 않음
+# 런타임 영속(스토어 데이터 · 번들 · 계정) — 저장소에 커밋하지 않음
+data/
+!data/.gitkeep
 .store-data/
+
+# 환경변수(시크릿) — 절대 커밋 금지
+.env
+.env.*
+!.env.*.sample
+!deploy/.env.*.sample
 
 # 내부 전용 — 퍼블릭 저장소에 올리지 않음
 # (작업일지 · 체크리스트 · 배포/역할 메모)

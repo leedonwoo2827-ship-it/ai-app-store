@@ -1,0 +1,20 @@
+# AI App Store — Nginx 리버스 프록시 샘플 (caind 패턴 계승)
+# 배치: /etc/nginx/sites-available/ai-app-store → sites-enabled 심링크 → nginx -t && systemctl reload nginx
+# TLS: certbot --nginx -d <도메인>  (certbot 이 443 블록 + HTTP→HTTPS 리다이렉트 자동 추가)
+
+server {
+    listen 80;
+    server_name your-domain.com;      # ← 실제 도메인 (없으면 VPS IP)
+
+    client_max_body_size 25M;         # ZIP/base64 업로드 여유
+
+    location / {
+        proxy_pass http://127.0.0.1:5180;   # PM2 standalone (BIND_HOST=127.0.0.1)
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 90s;             # GitHub 인입 등 여유
+    }
+}

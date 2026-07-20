@@ -1,49 +1,108 @@
-// 독립(운영) 서버 스텁 — 미사용. VPS/온프레미스 승격 시 사용.
-// dev 는 Vite 미들웨어가 createApiRouter() 를 마운트하지만, 운영에서는 이 독립 Node 서버가
-// 같은 라우터를 재사용하고 정적 dist(프론트 빌드)를 함께 서빙한다.
+// 독립(운영) 서버 — VPS/온프레미스 배포용. `npm run build` 후 `node server/standalone.mjs`.
+// dev 는 Vite 미들웨어가 라우터를 마운트하지만, 운영에서는 이 서버가
+//   (1) createApiRouter()  — 로그인·역할 게이팅 포함
+//   (2) 정적 dist(프론트+consumer 빌드) SPA 서빙
+//   (3) 동일 오리진 번들 서빙 `/_bundle/<appId>/<ver>/…`  (별도 포트 불필요 → Nginx 한 블록)
+// 를 한 프로세스로 서빙한다. 127.0.0.1:PORT 바인딩 → Nginx 가 80/443 에서 리버스 프록시.
 //
-// ⚠ 네트워크 노출 전 반드시:
-//   1) server/security.mjs 의 loopback/Origin 스텁을 실제 SSO 세션·RBAC·레이트리밋으로 교체(C).
-//   2) getAuthProvider() 의 sso 프로바이더 실구현.
-//   3) 팀 보안 검수 통과.
-// 그 전에는 listen 하지 않는다(fail-safe).
+// 보안: AUTH_PROVIDER=session(또는 NODE_ENV=production) 이면 로그인·역할이 강제된다.
+// JWT_SECRET(프로덕션 필수)·초기 관리자(STORE_ADMIN_ID/PW)는 .env 로 주입.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { createApiRouter } from "./api.mjs";
-import { startBundleServer } from "./bundleServer.mjs";
+import { APPS_ROOT } from "./bundleStore.mjs";
+import { confineToRoot } from "./fileGuard.mjs";
 
-const HARDENED = process.env.STORE_HARDENED === "1"; // 팀 검수 통과 후에만 1
+const PORT = Number(process.env.PORT) || 5180;
+const DIST = path.resolve(process.cwd(), "dist");
 
-export function startStandalone(port = 5180, distDir = "dist") {
-  if (!HARDENED) {
-    console.error(
-      "[standalone] 미하드닝 상태입니다. 보안 체인을 실 인증으로 교체하고 " +
-        "STORE_HARDENED=1 을 설정한 뒤에만 네트워크에 노출하세요(팀 검수 C)."
-    );
-    return null;
+const MIME = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8", ".map": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon",
+  ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8",
+};
+
+function serveFile(res, abs, cache = "public, max-age=3600") {
+  res.statusCode = 200;
+  res.setHeader("Content-Type", MIME[path.extname(abs).toLowerCase()] || "application/octet-stream");
+  res.setHeader("Cache-Control", cache);
+  fs.createReadStream(abs).pipe(res);
+}
+function seg(v) {
+  const s = String(v || "").replace(/[^\w.-]+/g, "_").slice(0, 60);
+  return !s || s === "." || s === ".." ? null : s;
+}
+
+// GET /_bundle/<appId>/<version>/<path…> → data/apps 하위 파일(동일 오리진 번들 서빙, SPA fallback).
+function serveBundle(req, res, parts) {
+  const appId = seg(parts[0]);
+  const version = seg(parts[1]);
+  if (!appId || !version) return notFound(res);
+  const versionRoot = path.resolve(APPS_ROOT, appId, version);
+  if (!versionRoot.startsWith(APPS_ROOT + path.sep)) return notFound(res);
+  let rel = parts.slice(2).join("/") || "index.html";
+  let abs = confineToRoot(versionRoot, rel);
+  if ((!abs || !fs.existsSync(abs)) && !path.extname(rel)) {
+    const spa = confineToRoot(versionRoot, "dist/index.html");
+    if (spa && fs.existsSync(spa)) abs = spa;
+  }
+  if (!abs || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) return notFound(res);
+  serveFile(res, abs, "no-store");
+}
+
+function notFound(res) {
+  res.statusCode = 404;
+  res.setHeader("Content-Type", "text/plain; charset=utf-8");
+  res.end("not found");
+}
+
+// 정적 dist 서빙(SPA fallback → index.html). consumer/ 는 자체 index.html 유지.
+function serveStatic(req, res, pathname) {
+  const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  const abs = path.resolve(DIST, rel);
+  if (abs.startsWith(DIST + path.sep) && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+    return serveFile(res, abs, path.extname(abs) === ".html" ? "no-store" : "public, max-age=86400");
+  }
+  // consumer 경로는 consumer/index.html 로.
+  if (pathname.startsWith("/consumer")) {
+    const c = path.join(DIST, "consumer", "index.html");
+    if (fs.existsSync(c)) return serveFile(res, c, "no-store");
+  }
+  const index = path.join(DIST, "index.html"); // SPA fallback
+  if (fs.existsSync(index)) return serveFile(res, index, "no-store");
+  return notFound(res);
+}
+
+export function startStandalone() {
+  if (!fs.existsSync(DIST)) {
+    console.error("[standalone] dist 없음 — 먼저 `npm run build` 하세요.");
+    process.exit(1);
   }
   const router = createApiRouter();
-  const root = path.resolve(process.cwd(), distDir);
   const server = http.createServer((req, res) => {
-    router(req, res, () => {
-      // 정적 dist 서빙(SPA fallback → index.html).
-      let pathname;
-      try {
-        pathname = new URL(req.url, "http://localhost").pathname;
-      } catch {
-        pathname = "/";
-      }
-      const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-      const abs = path.resolve(root, rel);
-      const file =
-        abs.startsWith(root + path.sep) && fs.existsSync(abs) && fs.statSync(abs).isFile()
-          ? abs
-          : path.join(root, "index.html");
-      fs.createReadStream(file).pipe(res);
-    });
+    let pathname;
+    try {
+      pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+    } catch {
+      pathname = "/";
+    }
+    // 1) 동일 오리진 번들.
+    if (pathname.startsWith("/_bundle/")) {
+      return serveBundle(req, res, pathname.replace(/^\/_bundle\//, "").split("/").filter(Boolean));
+    }
+    // 2) API 라우터 → 3) 정적.
+    router(req, res, () => serveStatic(req, res, pathname));
   });
-  startBundleServer(5182);
-  server.listen(port, () => console.log(`[standalone] :${port} (HARDENED)`));
+  // 127.0.0.1 바인딩(Nginx 프록시). 0.0.0.0 노출은 Nginx/TLS 뒤에서만.
+  const host = process.env.BIND_HOST || "127.0.0.1";
+  server.listen(PORT, host, () =>
+    console.log(`[standalone] http://${host}:${PORT} (NODE_ENV=${process.env.NODE_ENV}, auth=${process.env.AUTH_PROVIDER || "stub"})`)
+  );
   return server;
 }
+
+startStandalone();

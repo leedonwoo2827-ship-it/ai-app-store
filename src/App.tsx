@@ -1,15 +1,24 @@
 import { NavLink, Route, Routes, Navigate } from "react-router-dom";
-import { ROLES, ROLE_LABEL } from "@shared/contracts";
-import { useRole, setRole, can } from "./lib/role";
-import { IconCatalog, IconUpload, IconShield } from "./lib/icons";
+import { ROLE_LABEL } from "@shared/contracts";
+import { useAuth, logout, can } from "./lib/auth";
+import { IconCatalog, IconUpload, IconShield, IconLayers } from "./lib/icons";
+import LoginPage from "./auth/LoginPage";
 import CatalogScreen from "./catalog/CatalogScreen";
 import AppDetailPage from "./detail/AppDetailPage";
 import UploadForm from "./upload/UploadForm";
 import ReviewConsole from "./admin/ReviewConsole";
+import MyPage from "./mypage/MyPage";
 
-// 글로벌 셸: 브랜드 + 탭(역할 게이팅) + 역할 스위처(dev). 라우팅은 react-router.
+// 글로벌 셸: 로그인 게이트 + 역할 기반 내비 + 로그아웃. 라우팅은 react-router.
 export default function App() {
-  const role = useRole();
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return <div className="boot"><span className="brand-mark" aria-hidden>◆</span> 불러오는 중…</div>;
+  }
+  if (!user) return <LoginPage />;
+
+  const role = user.role;
 
   return (
     <div className="app-shell">
@@ -24,9 +33,14 @@ export default function App() {
             <IconCatalog size={16} /> 카탈로그
           </NavLink>
           {can.upload(role) && (
-            <NavLink to="/upload" className={navClass}>
-              <IconUpload size={16} /> 업로드
-            </NavLink>
+            <>
+              <NavLink to="/upload" className={navClass}>
+                <IconUpload size={16} /> 업로드
+              </NavLink>
+              <NavLink to="/mine" className={navClass}>
+                <IconLayers size={16} /> 내 제출
+              </NavLink>
+            </>
           )}
           {can.admin(role) && (
             <NavLink to="/admin" className={navClass}>
@@ -36,41 +50,25 @@ export default function App() {
         </div>
 
         <div className="nav-right">
-          {/* dev 역할 스위처 — 실제 로그인(SSO)은 C 영역. */}
-          <label className="role-switch" title="dev 전용 역할 스위처 (실제 로그인은 SSO/C)">
-            <span className="role-switch-label">역할</span>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as (typeof ROLES)[number])}
-            >
-              {ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABEL[r]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span className="env-badge">🔒 온프레미스</span>
+          <span className="user-pill">
+            <span className="user-name">{user.name}</span>
+            <span className="user-role">{ROLE_LABEL[role]}</span>
+          </span>
+          <button className="logout-btn" onClick={() => logout()}>로그아웃</button>
         </div>
       </nav>
 
       <div className="mvp-banner">
-        ⚠ PROTOTYPE · dev 전용 — 실제 인증(SSO/RBAC)·샌드박스·권한 집행은 다음 단계(팀 검수).
-        역할 스위처는 화면 게이팅용 데모입니다.
+        ⚠ PROTOTYPE · dev 전용 — 실제 SSO/RBAC·샌드박스·권한 집행은 다음 단계(팀 검수). 공개 배포 시 비밀번호를 반드시 교체하세요.
       </div>
 
       <main className="screen">
         <Routes>
           <Route path="/" element={<CatalogScreen />} />
           <Route path="/apps/:appId" element={<AppDetailPage />} />
-          <Route
-            path="/upload"
-            element={can.upload(role) ? <UploadForm /> : <Navigate to="/" replace />}
-          />
-          <Route
-            path="/admin"
-            element={can.admin(role) ? <ReviewConsole /> : <Navigate to="/" replace />}
-          />
+          <Route path="/upload" element={can.upload(role) ? <UploadForm /> : <Navigate to="/" replace />} />
+          <Route path="/mine" element={can.upload(role) ? <MyPage /> : <Navigate to="/" replace />} />
+          <Route path="/admin" element={can.admin(role) ? <ReviewConsole /> : <Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

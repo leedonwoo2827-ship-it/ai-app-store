@@ -252,6 +252,48 @@ svg { display: block; }
 .preview-modal-frame { border: 0; width: 100%; flex: 1; background: #fff; }
 .preview-modal-empty { display: grid; place-items: center; flex: 1; color: var(--color-tertiary); }
 
+/* ── 로그인 ── */
+.boot { min-height: 100vh; display: grid; place-items: center; color: var(--color-tertiary); gap: var(--space-2); }
+.boot .brand-mark { color: var(--color-primary); font-size: 22px; }
+.login-wrap { min-height: 100vh; display: grid; place-items: center; padding: var(--space-6); background: var(--color-canvas); }
+.login-card { width: min(400px, 100%); background: var(--color-surface-card); border: 1px solid var(--color-hairline); border-radius: var(--radius-xl); padding: var(--space-10) var(--space-8); display: flex; flex-direction: column; gap: var(--space-3); box-shadow: var(--shadow-soft); }
+.login-brand { display: flex; align-items: center; gap: var(--space-2); font-weight: var(--w-bold); font-size: 17px; color: var(--color-ink); }
+.login-brand .brand-mark { color: var(--color-primary); }
+.login-title { font-size: var(--t-lead); font-weight: var(--w-extra); margin: var(--space-3) 0 0; letter-spacing: var(--tracking-tight); }
+.login-sub { color: var(--color-secondary); margin: 0 0 var(--space-3); font-size: var(--t-caption); }
+.login-btn { justify-content: center; margin-top: var(--space-2); padding: var(--space-4); }
+.login-hint { font-size: var(--t-micro); color: var(--color-tertiary); text-align: center; margin: var(--space-2) 0 0; }
+.login-hint code { background: var(--color-surface-soft); padding: 1px 6px; border-radius: var(--radius-xs); font-family: var(--font-mono); }
+
+/* ── 사용자 pill / 로그아웃 ── */
+.user-pill { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--t-caption); }
+.user-name { font-weight: var(--w-semibold); color: var(--color-ink); }
+.user-role { background: var(--color-primary-soft); color: var(--color-primary); font-size: 11px; padding: 1px 8px; border-radius: var(--radius-pill); font-weight: var(--w-semibold); }
+.logout-btn { background: transparent; border: 1px solid var(--color-hairline); color: var(--color-secondary); font-size: var(--t-micro); font-weight: var(--w-medium); padding: 5px 10px; border-radius: var(--radius-pill); cursor: pointer; }
+.logout-btn:hover { background: var(--color-surface-soft); color: var(--color-ink); }
+
+/* ── GitHub 인입 카드 ── */
+.gh-card { background: var(--color-surface-card); border: 1px solid var(--color-hairline); border-radius: var(--radius-lg); padding: var(--space-6); margin: var(--space-6) 0; }
+.gh-card .section-title { margin-bottom: var(--space-2); }
+.gh-drop { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); text-align: center; border: 1.5px dashed var(--color-hairline-strong); border-radius: var(--radius-md); padding: var(--space-8); color: var(--color-tertiary); font-size: var(--t-caption); margin-bottom: var(--space-3); }
+.gh-drop.drag { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary); }
+.gh-drop svg { color: var(--color-tertiary); }
+.gh-row { display: flex; gap: var(--space-3); }
+.gh-row input { flex: 1; border: 1px solid var(--color-hairline); border-radius: var(--radius-sm); padding: var(--space-3) var(--space-4); font-size: var(--t-caption); font-family: var(--font-mono); }
+.gh-row input:focus { outline: 0; border-color: var(--color-primary); }
+
+/* ── 마이페이지 ── */
+.mypage { padding-top: var(--space-8); padding-bottom: var(--space-20); }
+.mine-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.mine-row { display: flex; align-items: center; gap: var(--space-4); background: var(--color-surface-card); border: 1px solid var(--color-hairline); border-radius: var(--radius-md); padding: var(--space-4) var(--space-5); flex-wrap: wrap; }
+.mine-main { flex: 1; min-width: 160px; }
+.mine-name { font-weight: var(--w-semibold); color: var(--color-ink); }
+.mine-name:hover { color: var(--color-primary); }
+.mine-meta { color: var(--color-tertiary); font-size: var(--t-caption); margin-top: 2px; }
+.mine-versions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.mine-ver { display: inline-flex; align-items: center; gap: var(--space-2); }
+.inline-link { color: var(--color-primary); display: inline-flex; align-items: center; gap: 4px; }
+
 /* ── 반응형 ── */
 @media (max-width: 900px) {
   .hero-stats { grid-template-columns: 1fr; }

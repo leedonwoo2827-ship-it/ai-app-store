@@ -7,7 +7,8 @@ import crypto from "node:crypto";
 import { Buffer } from "node:buffer";
 import { confineToRoot } from "./fileGuard.mjs";
 
-const DATA_ROOT = path.resolve(process.cwd(), ".store-data");
+// 런타임 데이터 루트. 명확성을 위해 `data/`(gitignore). users.json·registry.json·apps/ 가 여기 산다.
+const DATA_ROOT = path.resolve(process.cwd(), "data");
 const APPS_ROOT = path.resolve(DATA_ROOT, "apps");
 
 export function ensureDataRoot() {
