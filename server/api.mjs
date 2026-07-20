@@ -7,8 +7,9 @@ import { handleIngestPush, handleIngestUpload } from "./ingest-endpoint.mjs";
 import { handleIngestGithub } from "./github-endpoint.mjs";
 import {
   handleCatalog, handleAppDetail, handleManifest, handleMcp, handleBundle,
-  handleRegistryIndex, handleInstall,
+  handleRegistryIndex, handleInstall, handleDownload,
 } from "./catalog-endpoint.mjs";
+import { handleResolveCoordinate } from "./coordinate-endpoint.mjs";
 import { handleQueue, handleTransition, handleDeleteVersion, handleDeleteApp } from "./admin-endpoint.mjs";
 import { handleMyApps } from "./mypage-endpoint.mjs";
 import {
@@ -52,6 +53,9 @@ const ROUTES = [
   { m: "GET", p: "/api/apps/:appId/manifest", h: handleManifest, role: "viewer" },
   { m: "GET", p: "/api/apps/:appId/mcp", h: handleMcp, role: "viewer" },
   { m: "GET", p: "/api/apps/:appId/bundle", h: handleBundle, role: "viewer" },
+  { m: "GET", p: "/api/apps/:appId/download", h: handleDownload, role: "viewer" },
+  // 좌표 해석 → 권한 확인 → 단기 다운로드 토큰(AI Works 하네스가 호출)
+  { m: "GET", p: "/api/coordinates/:coordinateId/resolve", h: handleResolveCoordinate, role: "viewer" },
   { m: "POST", p: "/api/apps/:appId/install", h: handleInstall, role: "viewer" },
   { m: "GET", p: "/api/apps/:appId", h: handleAppDetail, role: "viewer" },
 

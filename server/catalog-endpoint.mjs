@@ -6,7 +6,7 @@
 //   GET /api/apps/:appId/bundle          — single=html / build=json 파일세트 (+checksum 헤더)
 //   GET /api/registry/index.json         — AI Works 폴링용 안정 인덱스
 //   POST /api/apps/:appId/install        — 설치 카운터 +1(데모)
-import { sendJson, sendText, query } from "./http.mjs";
+import { sendJson, sendText, sendBuffer, query } from "./http.mjs";
 import {
   buildCatalog,
   buildRegistryIndex,
@@ -14,9 +14,13 @@ import {
   getApp,
   getVersion,
   install,
+  getCoordinate,
+  touchCoordinate,
 } from "./registry.mjs";
 import { manifestToYaml } from "./manifest.mjs";
-import { listBundle, readBundleText } from "./bundleStore.mjs";
+import { listBundle, readBundleText, readDownloadBlob } from "./bundleStore.mjs";
+import { canAccess } from "./auth/access.mjs";
+import { verifyDownloadToken } from "./auth/session.mjs";
 
 const BUNDLE_PORT = 5182;
 
@@ -85,6 +89,24 @@ export function handleBundle(req, res, params) {
     "X-Bundle-Kind": v.kind,
     "X-Bundle-Version": v.version,
   };
+  // local: 스토어는 실행하지 않는다. 실행·다운로드 정보(JSON)만 통지.
+  //  다운로드는 동일 API 오리진 상대경로(/api/apps/:id/download).
+  if (v.kind === "local") {
+    const q = `?version=${encodeURIComponent(v.version)}`;
+    for (const [k, val] of Object.entries(headers)) res.setHeader(k, val);
+    return sendJson(res, 200, {
+      kind: "local",
+      version: v.version,
+      checksum: v.checksum,
+      runtime: "local",
+      run: v.manifest.run || null,
+      requires_key: v.manifest.requires_key || [],
+      models: v.manifest.models || [],
+      source_url: v.manifest.source_url || null,
+      downloadUrl: v.hasDownload ? `/api/apps/${params.appId}/download${q}` : null,
+      entry: v.entry,
+    });
+  }
   if (v.kind === "single-html") {
     const html = readBundleText(params.appId, v.version, "index.html");
     if (html == null) return sendJson(res, 404, { error: "bundle_missing" });
@@ -146,4 +168,49 @@ export async function handleInstall(req, res, params) {
   const n = install(params.appId);
   if (n == null) return sendJson(res, 404, { error: "not_found" });
   return sendJson(res, 200, { installs: n });
+}
+
+// local 앱 다운로드 ZIP(불투명 블롭) 서빙 — 권한 인정된 사용자만 원파일을 받는다.
+//  인가 경로 2가지:
+//   (1) 좌표 해석으로 발급된 단기 서명 토큰(?token=) — AI Works 하네스 흐름.
+//   (2) 토큰 없이 직접: 로그인 사용자 + canAccess(access ∩ division) 게이트.
+export function handleDownload(req, res, params) {
+  const q = query(req);
+  const v = resolveVersion(params.appId, q);
+  if (!v) return sendJson(res, 404, { error: "not_found" });
+  if (v.kind !== "local") return sendJson(res, 400, { error: "not_local" });
+
+  const token = q.get("token");
+  let usedCoordinateId = null;
+  if (token) {
+    // (1) 토큰 경로 — 좌표 해석 시 발급된 단기 토큰 검증.
+    const payload = verifyDownloadToken(token);
+    if (!payload) return sendJson(res, 401, { error: "bad_or_expired_token" });
+    if (payload.appId !== params.appId || payload.version !== v.version)
+      return sendJson(res, 401, { error: "token_mismatch" });
+    const coord = getCoordinate(payload.coordinateId);
+    if (!coord || coord.status !== "active")
+      return sendJson(res, 410, { error: "coordinate_revoked" });
+    usedCoordinateId = payload.coordinateId;
+  } else {
+    // (2) 직접 경로 — 권한 인정된 사용자만. (access ∩ division)
+    const verdict = canAccess(req.user, {
+      access: v.manifest.access,
+      division: v.manifest.division,
+    });
+    if (!verdict.ok)
+      return sendJson(res, verdict.reason === "unauthenticated" ? 401 : 403, {
+        error: "forbidden",
+        reason: verdict.reason,
+      });
+  }
+
+  const buf = readDownloadBlob(params.appId, v.version);
+  if (!buf) return sendJson(res, 404, { error: "download_missing" });
+  if (usedCoordinateId) touchCoordinate(usedCoordinateId); // openship ApiKey lastUsedAt
+  return sendBuffer(res, 200, buf, "application/zip", {
+    "Content-Disposition": `attachment; filename="${params.appId}-${v.version}.zip"`,
+    "X-Bundle-Checksum": v.checksum,
+    "X-Bundle-Version": v.version,
+  });
 }

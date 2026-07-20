@@ -8,6 +8,8 @@ import { DATA_ROOT, ensureDataRoot } from "../bundleStore.mjs";
 
 const USERS_PATH = path.resolve(DATA_ROOT, "users.json");
 const ROLES = new Set(["admin", "uploader", "viewer"]);
+// 부서 목록(contracts.ts DIVISIONS 계승) — 시드/샘플 배정용.
+const DIVISIONS = ["교육사업부", "경영지원", "플랫폼", "영업", "인사"];
 
 let state = null; // { users: [{ id, name, role, passwordHash, createdAt, updatedAt }] }
 
@@ -40,11 +42,12 @@ export function seed() {
   const adminId = process.env.STORE_ADMIN_ID || "admin";
   const adminPw = process.env.STORE_ADMIN_PW || "1234";
   const users = [
-    { id: adminId, name: "관리자", role: "admin", passwordHash: bcrypt.hashSync(adminPw, 10), createdAt: now, updatedAt: now },
+    { id: adminId, name: "관리자", role: "admin", division: "플랫폼", passwordHash: bcrypt.hashSync(adminPw, 10), createdAt: now, updatedAt: now },
   ];
   for (let i = 1; i <= 10; i++) {
     users.push({
       id: `guest${i}`, name: `게스트${i}`, role: "uploader",
+      division: DIVISIONS[(i - 1) % DIVISIONS.length], // 부서 샘플 배정(권한 판정 데모)
       passwordHash: bcrypt.hashSync("1234", 10), createdAt: now, updatedAt: now,
     });
   }
@@ -76,23 +79,24 @@ export function listUsers() {
 }
 
 // 관리자: 계정 생성/역할변경/삭제.
-export function createUser({ id, name, role, password }) {
+export function createUser({ id, name, role, division, password }) {
   const s = load();
   if (!id || !/^[a-zA-Z0-9._-]{2,32}$/.test(id)) return { error: "bad_id" };
   if (s.users.some((u) => u.id === id)) return { error: "exists" };
   const r = ROLES.has(role) ? role : "viewer";
   const now = Date.now();
-  const u = { id, name: name || id, role: r, passwordHash: bcrypt.hashSync(String(password || "1234"), 10), createdAt: now, updatedAt: now };
+  const u = { id, name: name || id, role: r, division: division || "", passwordHash: bcrypt.hashSync(String(password || "1234"), 10), createdAt: now, updatedAt: now };
   s.users.push(u);
   save();
   return { user: toPublic(u) };
 }
-export function updateUser(id, { name, role, password }) {
+export function updateUser(id, { name, role, division, password }) {
   const s = load();
   const u = s.users.find((x) => x.id === id);
   if (!u) return { error: "not_found" };
   if (name != null) u.name = name;
   if (role && ROLES.has(role)) u.role = role;
+  if (division != null) u.division = division;
   if (password) u.passwordHash = bcrypt.hashSync(String(password), 10);
   u.updatedAt = Date.now();
   save();

@@ -306,3 +306,7 @@ svg { display: block; }
   .admin-row-right { margin-left: 0; width: 100%; }
   .admin-overview { justify-content: center; }
 }
+
+/* 로컬 실행 앱 안내(상세 페이지) */
+.local-steps { margin: 0 0 var(--space-3); padding-left: 20px; color: var(--color-secondary); font-size: var(--t-caption); display: flex; flex-direction: column; gap: 6px; }
+.local-steps code { font-family: var(--font-mono); background: var(--color-surface-soft); padding: 1px 5px; border-radius: var(--radius-sm); font-size: 12px; }

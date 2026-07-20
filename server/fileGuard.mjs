@@ -5,11 +5,13 @@ import path from "node:path";
 import { Buffer } from "node:buffer";
 
 // loose 매니페스트 파일 allowlist(단일 HTML 인입·업로드 시).
+//  README.md 는 local 앱 메타(설명) 겸용으로 허용(텍스트, 실행 위험 없음).
 export const ALLOWED_LOOSE = new Set([
   "index.html",
   "app.yaml",
   "app.mcp.json",
   "SKILL.md",
+  "README.md",
 ]);
 
 // 실행 파일류 차단(이중 안전) — 빌더 DENY_EXT 계승.

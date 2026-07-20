@@ -49,6 +49,13 @@ export default function AppPreviewModal({
           <div className="preview-modal-empty">{err}</div>
         ) : !bundle ? (
           <div className="preview-modal-empty">불러오는 중…</div>
+        ) : bundle.kind === "local" ? (
+          <div className="preview-modal-empty">
+            로컬 실행 앱은 미리보기가 없습니다 — 사용자 PC에서 받아 실행합니다.
+            {bundle.downloadUrl && (
+              <> <a href={bundle.downloadUrl}>패키지 ZIP 다운로드 ↓</a></>
+            )}
+          </div>
         ) : bundle.kind === "single-html" ? (
           <iframe
             className="preview-modal-frame"

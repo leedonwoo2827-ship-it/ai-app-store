@@ -39,7 +39,7 @@ export default function AppCard({ app }: { app: CatalogCard }) {
         </span>
         <span className="app-card-version">{app.version}</span>
         <span className="kind-badge">
-          {app.kind === "build" ? "빌드형" : "단일 HTML"}
+          {app.kind === "local" ? "로컬 실행" : app.kind === "build" ? "빌드형" : "단일 HTML"}
         </span>
       </div>
     </Link>

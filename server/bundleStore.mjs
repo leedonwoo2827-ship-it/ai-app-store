@@ -98,6 +98,49 @@ function checksumOf(sortedRels, files) {
   return "sha256:" + h.digest("hex");
 }
 
+// ── local 앱 다운로드 ZIP(불투명 블롭) ────────────────────
+// 로컬 실행 앱의 실행 페이로드(bat·server.ts 등 포함)는 텍스트 번들로 풀지 않고
+// download.zip 블롭으로 그대로 저장한다(파일가드 텍스트 화이트리스트/실행파일 차단 우회).
+const MAX_DOWNLOAD_BYTES = 15_000_000; // 15MB — 그 이상은 source_url(GitHub/HF) 권장.
+
+// base64 → download.zip 기록. 반환 { size, checksum } 또는 null(해석 실패·용량 초과).
+export function writeDownloadBlob(appId, version, base64) {
+  const dir = versionDir(appId, version);
+  if (!dir) return null;
+  let buf;
+  try {
+    buf = Buffer.from(String(base64 || ""), "base64");
+  } catch {
+    return null;
+  }
+  if (!buf.length || buf.length > MAX_DOWNLOAD_BYTES) return null;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "download.zip"), buf);
+  const sha = crypto.createHash("sha256").update(buf).digest("hex");
+  return { size: buf.length, checksum: "sha256:" + sha };
+}
+
+// download.zip 원본 바이트 읽기(다운로드 서빙). 없으면 null.
+export function readDownloadBlob(appId, version) {
+  const dir = versionDir(appId, version);
+  if (!dir) return null;
+  try {
+    return fs.readFileSync(path.join(dir, "download.zip"));
+  } catch {
+    return null;
+  }
+}
+
+export function hasDownloadBlob(appId, version) {
+  const dir = versionDir(appId, version);
+  if (!dir) return false;
+  try {
+    return fs.statSync(path.join(dir, "download.zip")).isFile();
+  } catch {
+    return false;
+  }
+}
+
 // 번들 kind·entry 판별. dist/index.html 있으면 build, 아니면 index.html 단일.
 export function detectKindEntry(appId, version) {
   const dir = versionDir(appId, version);

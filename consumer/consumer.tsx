@@ -7,15 +7,25 @@ import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { RegistryIndex, RegistryEntry } from "@shared/contracts";
 import { withPreviewShim } from "../src/lib/previewShim";
+import { resolveCoordinate, ApiError } from "../src/lib/storeApi";
 import "../src/styles/tokens.css";
 import "./consumer.css";
+
+// local 앱 좌표 해석→다운로드 상태(권한 확인 + 체크섬 검증).
+interface DlState {
+  status: "idle" | "loading" | "ready" | "denied" | "error";
+  msg?: string;
+  checksumOk?: boolean;
+  url?: string;
+  filename?: string;
+}
 
 const BUNDLE_ORIGIN =
   (import.meta as any).env?.VITE_BUNDLE_ORIGIN || "http://127.0.0.1:5182";
 
 interface RunState {
   entry: RegistryEntry;
-  kind: "single-html" | "build";
+  kind: "single-html" | "build" | "local";
   html?: string;
   runUrl?: string;
   checksumOk: boolean;
@@ -25,6 +35,7 @@ function App() {
   const [index, setIndex] = useState<RegistryIndex | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [run, setRun] = useState<RunState | null>(null);
+  const [dl, setDl] = useState<DlState>({ status: "idle" });
   const [log, setLog] = useState<string[]>([]);
   const etag = useRef<string | null>(null);
 
@@ -58,6 +69,13 @@ function App() {
 
   // 앱 pull + 실행.
   async function runApp(entry: RegistryEntry) {
+    // local: 스토어는 실행하지 않는다 — 좌표를 해석해 권한 확인 후 원파일을 사용자 PC로 받는다.
+    if (entry.kind === "local") {
+      addLog(`local: ${entry.appId}@${entry.version} — 좌표 ${entry.coordinateId || "(없음)"}`);
+      setDl({ status: "idle" });
+      setRun({ entry, kind: "local", checksumOk: true });
+      return;
+    }
     addLog(`pull: ${entry.appId}@${entry.version} → ${entry.bundleUrl}`);
     try {
       const res = await fetch(entry.bundleUrl);
@@ -79,6 +97,39 @@ function App() {
       }
     } catch {
       addLog("pull 실패");
+    }
+  }
+
+  // local: 좌표 해석 → 권한 확인 → 단기 토큰 → 원파일 다운로드 → 체크섬 검증.
+  async function getViaCoordinate(entry: RegistryEntry) {
+    if (!entry.coordinateId) {
+      setDl({ status: "error", msg: "좌표가 없습니다(게시/승인 필요)." });
+      return;
+    }
+    setDl({ status: "loading" });
+    addLog(`좌표 해석: ${entry.coordinateId} → 권한 확인·토큰 요청`);
+    try {
+      const r = await resolveCoordinate(entry.coordinateId);
+      addLog(`토큰 발급 ✓ (만료 ${r.expiresInSec}s) → 원파일 다운로드`);
+      const res = await fetch(r.downloadUrl);
+      if (!res.ok) {
+        setDl({ status: "error", msg: `다운로드 실패(${res.status})` });
+        return;
+      }
+      const checksum = res.headers.get("x-bundle-checksum") || "";
+      const checksumOk = checksum === entry.checksum;
+      addLog(`checksum ${checksumOk ? "일치 ✓" : "불일치 ✗"} (${checksum.slice(0, 20)}…)`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      setDl({ status: "ready", url, filename: `${entry.appId}-${entry.version}.zip`, checksumOk });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403) {
+        addLog("권한 없음 — 부서 불일치(403)");
+        setDl({ status: "denied", msg: "이 앱은 부서 한정입니다. 로그인 사용자 부서가 일치하지 않습니다." });
+      } else {
+        addLog("좌표 해석 실패");
+        setDl({ status: "error", msg: "좌표 해석/다운로드 실패." });
+      }
     }
   }
 
@@ -108,7 +159,7 @@ function App() {
             <div key={a.appId + a.version} className="citem">
               <div className="citem-main">
                 <div className="citem-name">{a.name} <span className="citem-ver">{a.version}</span></div>
-                <div className="citem-meta">{a.creator} · {a.division} · {a.kind === "build" ? "빌드형" : "단일"}</div>
+                <div className="citem-meta">{a.creator} · {a.division} · {a.kind === "local" ? "로컬 실행" : a.kind === "build" ? "빌드형" : "단일"}</div>
                 <div className="citem-decl">
                   {a.mcp_allow.map((t) => <span key={t} className="cchip tool">{t}</span>)}
                   {a.rag_scope.map((s) => <span key={s} className="cchip">{s}</span>)}
@@ -127,11 +178,52 @@ function App() {
             <>
               <div className="cstage-bar">
                 <b>{run.entry.name}</b> · {run.entry.version}
-                <span className={run.checksumOk ? "cok" : "cbad"}>
-                  {run.checksumOk ? "checksum ✓" : "checksum ✗"}
-                </span>
+                {run.kind === "local"
+                  ? dl.status === "ready" && (
+                      <span className={dl.checksumOk ? "cok" : "cbad"}>
+                        {dl.checksumOk ? "checksum ✓" : "checksum ✗"}
+                      </span>
+                    )
+                  : (
+                      <span className={run.checksumOk ? "cok" : "cbad"}>
+                        {run.checksumOk ? "checksum ✓" : "checksum ✗"}
+                      </span>
+                    )}
               </div>
-              {run.kind === "single-html" ? (
+              {run.kind === "local" ? (
+                <div className="clocal">
+                  <p className="clocal-lead">
+                    <b>로컬 실행 앱</b>입니다. AI Works는 <b>좌표</b>를 해석해 권한을 확인한 뒤,
+                    단기 토큰으로 <b>원파일(ZIP)</b>을 사용자 PC로 내려받습니다. 실행·DB·데이터는 로컬,
+                    API 키는 회사 하네스(LiteLLM)가 배포합니다.
+                  </p>
+                  <div className="clocal-actions">
+                    {dl.status === "idle" && (
+                      <button className="crun" onClick={() => getViaCoordinate(run.entry)}>
+                        AI Works에서 받기 (좌표 해석 ▶)
+                      </button>
+                    )}
+                    {dl.status === "loading" && <span>해석·다운로드 중…</span>}
+                    {dl.status === "ready" && dl.url && (
+                      <a className="crun" href={dl.url} download={dl.filename}>패키지 ZIP 저장 ↓ ({dl.filename})</a>
+                    )}
+                    {dl.status === "denied" && <span className="cbad">권한 없음 — {dl.msg}</span>}
+                    {dl.status === "error" && <span className="cbad">{dl.msg}</span>}
+                  </div>
+                  <ol className="clocal-steps">
+                    <li>ZIP을 풀고 <code>.env.example</code>을 <code>.env</code>로 복사합니다.</li>
+                    <li><code>UBION_LITELLM_KEY</code>에 회사가 발급한 키를 넣습니다(하네스가 사용자별 배포).</li>
+                    {run.entry.run?.setup && <li>최초 준비: <code>{run.entry.run.setup}</code></li>}
+                    <li>기동: <code>{run.entry.run?.start || "run_local.bat"}</code>
+                      {run.entry.run?.port && <> → 브라우저에서 <code>http://localhost:{run.entry.run.port}</code></>}
+                    </li>
+                  </ol>
+                  <div className="clocal-decl">
+                    {(run.entry.requires_key || []).map((k) => <span key={k} className="cchip tool">key: {k}</span>)}
+                    {(run.entry.models || []).map((m) => <span key={m} className="cchip">model: {m}</span>)}
+                  </div>
+                </div>
+              ) : run.kind === "single-html" ? (
                 <iframe
                   className="cframe"
                   title={run.entry.name}

@@ -2,12 +2,14 @@
 // 상대경로 /api/* (dev 는 Vite 미들웨어, 운영은 standalone 이 같은 라우터 마운트).
 import type {
   AppStatus,
+  BundleKind,
   CatalogCard,
   IngestPayload,
   IngestResult,
   Manifest,
   McpDescriptor,
   RegistryIndex,
+  RunInfo,
   StoreApp,
   AppVersion,
   User,
@@ -67,29 +69,62 @@ export async function fetchMcp(appId: string, version?: string) {
     await fetch(`/api/apps/${encodeURIComponent(appId)}/mcp${q}`)
   );
 }
-// 번들 pull. single-html 은 html 텍스트, build 는 파일세트 JSON.
+// 번들 pull. single-html 은 html 텍스트, build 는 파일세트 JSON, local 은 실행·다운로드 정보 JSON.
 export interface BundleResult {
-  kind: "single-html" | "build";
+  kind: BundleKind;
   checksum: string;
   html?: string;
   entry?: string;
   runUrl?: string;
   files?: { path: string; content: string }[];
+  // local 전용
+  run?: RunInfo | null;
+  requires_key?: string[];
+  models?: string[];
+  source_url?: string | null;
+  downloadUrl?: string | null;
 }
 export async function fetchBundle(appId: string, version?: string): Promise<BundleResult> {
   const q = version ? `?version=${encodeURIComponent(version)}` : "";
   const res = await fetch(`/api/apps/${encodeURIComponent(appId)}/bundle${q}`);
   if (!res.ok) throw new ApiError(res.status, undefined);
-  const kind = (res.headers.get("x-bundle-kind") as BundleResult["kind"]) || "single-html";
+  const kind = (res.headers.get("x-bundle-kind") as BundleKind) || "single-html";
   const checksum = res.headers.get("x-bundle-checksum") || "";
   if (kind === "single-html") {
     return { kind, checksum, html: await res.text() };
   }
   const data = await res.json();
+  if (kind === "local") {
+    return {
+      kind,
+      checksum,
+      entry: data.entry,
+      run: data.run,
+      requires_key: data.requires_key,
+      models: data.models,
+      source_url: data.source_url,
+      downloadUrl: data.downloadUrl,
+    };
+  }
   return { kind, checksum, entry: data.entry, runUrl: data.runUrl, files: data.files };
 }
 export async function fetchRegistryIndex() {
   return j<RegistryIndex>(await fetch(`/api/registry/index.json`));
+}
+// 좌표 해석 — 권한 확인 후 단기 다운로드 토큰 + downloadUrl 수령(AI Works 하네스 흐름).
+export interface ResolveResult {
+  coordinateId: string;
+  appId: string;
+  version: string;
+  checksum: string;
+  token: string;
+  downloadUrl: string;
+  expiresInSec: number;
+}
+export async function resolveCoordinate(coordinateId: string) {
+  return j<ResolveResult>(
+    await fetch(`/api/coordinates/${encodeURIComponent(coordinateId)}/resolve`)
+  );
 }
 export async function installApp(appId: string) {
   return j<{ installs: number }>(
@@ -114,6 +149,7 @@ export interface GithubIngest {
   access?: "department" | "company";
   desc?: string;
   tags?: string[];
+  runtime?: "local"; // 로컬 실행 앱으로 등재(서버/빌드형 레포도 수용, 레포 ZIP을 다운로드로 보관)
 }
 export async function ingestGithub(payload: GithubIngest) {
   return j<IngestResult & { sourceUrl?: string; branch?: string }>(
@@ -150,7 +186,7 @@ export async function apiMe(): Promise<User | null> {
 export interface MyAppVersion {
   version: string;
   status: AppStatus;
-  kind: "single-html" | "build";
+  kind: BundleKind;
   submittedAt: number;
   reason?: string;
 }
@@ -173,7 +209,7 @@ export async function fetchMine() {
 export async function fetchUsers() {
   return j<{ users: User[] }>(await fetch(`/api/admin/users`));
 }
-export async function createUser(u: { id: string; name?: string; role: Role; password?: string }) {
+export async function createUser(u: { id: string; name?: string; role: Role; division?: string; password?: string }) {
   return j<{ user: User }>(
     await fetch(`/api/admin/users`, {
       method: "POST",
@@ -182,7 +218,7 @@ export async function createUser(u: { id: string; name?: string; role: Role; pas
     })
   );
 }
-export async function updateUser(id: string, patch: { name?: string; role?: Role; password?: string }) {
+export async function updateUser(id: string, patch: { name?: string; role?: Role; division?: string; password?: string }) {
   return j<{ user: User }>(
     await fetch(`/api/admin/users/${encodeURIComponent(id)}`, {
       method: "PATCH",
@@ -206,7 +242,7 @@ export interface QueueRow {
   division: string;
   access: "department" | "company";
   status: AppStatus;
-  kind: "single-html" | "build";
+  kind: BundleKind;
   reason?: string;
   submittedAt: number;
   isCurrent: boolean;

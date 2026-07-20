@@ -8,6 +8,7 @@
 // 나중에 이 파일을 better-sqlite3/Postgres 로 교체하면 인터페이스는 유지된다(Registry 시임).
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { DATA_ROOT, ensureDataRoot } from "./bundleStore.mjs";
 
 const REG_PATH = path.resolve(DATA_ROOT, "registry.json");
@@ -23,7 +24,7 @@ export const TRANSITIONS = {
   rejected: [],
 };
 
-let state = null; // { apps: [], versions: [] }
+let state = null; // { apps: [], versions: [], coordinates: [] }
 
 function load() {
   if (state) return state;
@@ -34,9 +35,10 @@ function load() {
     state = {
       apps: Array.isArray(parsed.apps) ? parsed.apps : [],
       versions: Array.isArray(parsed.versions) ? parsed.versions : [],
+      coordinates: Array.isArray(parsed.coordinates) ? parsed.coordinates : [],
     };
   } catch {
-    state = { apps: [], versions: [] };
+    state = { apps: [], versions: [], coordinates: [] };
   }
   return state;
 }
@@ -125,6 +127,7 @@ export function upsertVersion(meta) {
     manifest: meta.manifest,
     mcp: meta.mcp,
     hasSkill: !!meta.hasSkill,
+    hasDownload: !!meta.hasDownload,
     entry: meta.entry,
     size: meta.size,
     fileCount: meta.fileCount,
@@ -145,8 +148,8 @@ export function upsertVersion(meta) {
 }
 
 // ── 라이프사이클 전이(TRANSITIONS 강제) ─────────────────
-// 반환 { ok, error?, from?, to? }.
-export function transition(appId, version, to, reason) {
+// 반환 { ok, error?, from?, to?, coordinateId? }. actor = 전이를 실행한 관리자 id(좌표 issuedBy).
+export function transition(appId, version, to, reason, actor) {
   const s = load();
   const v = s.versions.find((x) => x.appId === appId && x.version === version);
   if (!v) return { ok: false, error: "not_found" };
@@ -158,11 +161,15 @@ export function transition(appId, version, to, reason) {
   v.updatedAt = Date.now();
   if (to === "rejected") v.reason = reason || "";
 
+  let coordinateId = null;
   const app = s.apps.find((a) => a.appId === appId);
   if (app) {
     if (to === "published") {
       app.currentVersion = version; // 게시 → 현재 버전 포인터
       app.updatedAt = Date.now();
+      // ★ 승인(게시) 훅 — 로컬 실행 앱만 AI Works 배포 좌표 생성(openship Link).
+      //   정적/빌드형은 샌드박스 실행이라 "원파일 다운로드" 좌표가 필요 없다.
+      if (v.kind === "local") coordinateId = mintCoordinate(appId, version, actor).coordinateId;
     } else if (from === "published" && app.currentVersion === version) {
       // 게시 내림 → 다른 게시 버전으로 repoint, 없으면 null.
       const other = s.versions
@@ -177,8 +184,64 @@ export function transition(appId, version, to, reason) {
       app.updatedAt = Date.now();
     }
   }
+  // 게시가 아닌 상태로 가면(게시 내림/반려 등) 해당 버전의 활성 좌표 폐기(openship ApiKey revoke).
+  if (to !== "published") revokeCoordinates(appId, version);
   save();
-  return { ok: true, from, to };
+  return { ok: true, from, to, coordinateId };
+}
+
+// ── 좌표(Coordinate) — 승인 시 생성되는 AI Works 배포 좌표(openship Link+ApiKey). ──
+// mint: 같은 (appId,version)의 활성 좌표가 있으면 재사용(idempotent), 없으면 새로 발급.
+// caller(transition)가 save() 를 책임진다.
+export function mintCoordinate(appId, version, issuedBy) {
+  const s = load();
+  const existing = s.coordinates.find(
+    (c) => c.appId === appId && c.version === version && c.status === "active"
+  );
+  if (existing) return existing;
+  const v = s.versions.find((x) => x.appId === appId && x.version === version);
+  const coord = {
+    coordinateId: crypto.randomUUID(),
+    appId,
+    version,
+    channel: "ai-works",
+    access: v?.manifest?.access || "department",
+    division: v?.manifest?.division || "",
+    fileRef: { type: "hosted" }, // 이번 범위: 스토어 호스팅 ZIP. external(관리서버)은 후일.
+    checksum: v?.checksum || "",
+    status: "active",
+    issuedAt: Date.now(),
+    issuedBy: issuedBy || "system",
+  };
+  s.coordinates.push(coord);
+  return coord;
+}
+
+// 해당 (appId,version)의 활성 좌표 폐기(status→revoked). caller 가 save().
+export function revokeCoordinates(appId, version) {
+  const s = load();
+  let n = 0;
+  for (const c of s.coordinates) {
+    if (c.appId === appId && c.version === version && c.status === "active") {
+      c.status = "revoked";
+      n++;
+    }
+  }
+  return n;
+}
+
+export function getCoordinate(coordinateId) {
+  return load().coordinates.find((c) => c.coordinateId === coordinateId) || null;
+}
+export function listCoordinates() {
+  return load().coordinates.slice();
+}
+// 다운로드 성공 시 사용 시각 기록(openship ApiKey lastUsedAt).
+export function touchCoordinate(coordinateId) {
+  const c = getCoordinate(coordinateId);
+  if (!c) return;
+  c.lastUsedAt = Date.now();
+  save();
 }
 
 // 설치 카운터 +1(데모).
@@ -204,6 +267,10 @@ export function removeVersion(appId, version) {
       .sort((a, b) => b.submittedAt - a.submittedAt)[0];
     app.currentVersion = other ? other.version : null;
   }
+  // 삭제된 버전의 좌표 제거.
+  s.coordinates = s.coordinates.filter(
+    (c) => !(c.appId === appId && c.version === version)
+  );
   // 남은 버전이 없으면 앱도 제거.
   if (!s.versions.some((v) => v.appId === appId))
     s.apps = s.apps.filter((a) => a.appId !== appId);
@@ -213,6 +280,7 @@ export function removeApp(appId) {
   const s = load();
   s.versions = s.versions.filter((v) => v.appId !== appId);
   s.apps = s.apps.filter((a) => a.appId !== appId);
+  s.coordinates = s.coordinates.filter((c) => c.appId !== appId);
   save();
 }
 
@@ -239,6 +307,7 @@ export function buildCatalog(filters = {}) {
         installs: a.installs,
         version: v.version,
         kind: v.kind,
+        runtime: v.manifest.runtime,
         hasSkill: v.hasSkill,
         _updatedAt: a.updatedAt,
       };
@@ -280,6 +349,11 @@ export function buildRegistryIndex(baseApi = "") {
       );
       if (!v) return null;
       const q = `?version=${encodeURIComponent(v.version)}`;
+      const isLocal = v.kind === "local";
+      // 이 게시 버전의 활성 좌표(승인 시 생성). AI Works 는 이 좌표로 원파일을 받는다.
+      const coord = s.coordinates.find(
+        (c) => c.appId === a.appId && c.version === v.version && c.status === "active"
+      );
       return {
         appId: a.appId,
         name: a.name,
@@ -296,6 +370,22 @@ export function buildRegistryIndex(baseApi = "") {
         mcpUrl: `${baseApi}/api/apps/${a.appId}/mcp${q}`,
         bundleUrl: `${baseApi}/api/apps/${a.appId}/bundle${q}`,
         installs: a.installs,
+        // ── 좌표: 권한 확인→단기 다운로드 토큰 발급 경로 ──
+        coordinateId: coord ? coord.coordinateId : null,
+        resolveUrl: coord ? `${baseApi}/api/coordinates/${coord.coordinateId}/resolve` : null,
+        // ── local 앱: 실행·다운로드 정보(사용자 PC에서 실행) ──
+        ...(isLocal
+          ? {
+              runtime: v.manifest.runtime || "local",
+              run: v.manifest.run || null,
+              requires_key: v.manifest.requires_key || [],
+              models: v.manifest.models || [],
+              source_url: v.manifest.source_url || null,
+              downloadUrl: v.hasDownload
+                ? `${baseApi}/api/apps/${a.appId}/download${q}`
+                : null,
+            }
+          : {}),
       };
     })
     .filter(Boolean);
@@ -362,6 +452,6 @@ export function appDetail(appId) {
 
 // 테스트/시드용: 전체 초기화.
 export function _reset() {
-  state = { apps: [], versions: [] };
+  state = { apps: [], versions: [], coordinates: [] };
   save();
 }

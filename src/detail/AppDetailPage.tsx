@@ -31,6 +31,10 @@ export default function AppDetailPage() {
   const { app, versions } = data;
   const current = versions.find((v) => v.version === app.currentVersion) || versions[0];
   const isCompany = app.access === "company";
+  const isLocal = current?.kind === "local";
+  const downloadUrl = current
+    ? `/api/apps/${encodeURIComponent(appId)}/download?version=${encodeURIComponent(current.version)}`
+    : "";
 
   async function addToAiWorks() {
     // 데모: 설치 카운터 +1 + 소비자가 pull 할 bundleUrl 안내.
@@ -61,10 +65,20 @@ export default function AppDetailPage() {
           </p>
           <p className="detail-desc">{app.desc || "설명이 없습니다."}</p>
           <div className="detail-actions">
-            {current && (
+            {current && !isLocal && (
               <button className="btn-secondary" onClick={() => setPreview(true)}>
                 <IconPlay size={16} /> 미리보기
               </button>
+            )}
+            {current && isLocal && current.hasDownload && (
+              <a className="btn-secondary" href={downloadUrl}>
+                <IconPlay size={16} /> 패키지 ZIP 다운로드
+              </a>
+            )}
+            {current && isLocal && !current.hasDownload && current.manifest.source_url && (
+              <a className="btn-secondary" href={current.manifest.source_url} target="_blank" rel="noreferrer">
+                <IconPlay size={16} /> 소스 열기 (GitHub/HF)
+              </a>
             )}
             <button className={added ? "btn-primary added" : "btn-primary"} onClick={addToAiWorks}>
               <IconSpark size={16} /> {added ? "AI Works에 추가됨" : "AI Works에 추가"}
@@ -84,6 +98,32 @@ export default function AppDetailPage() {
       </header>
 
       <div className="detail-grid">
+        {/* 로컬 실행 앱: 실행·다운로드 안내 */}
+        {isLocal && current && (
+          <section className="panel">
+            <h2 className="panel-title"><IconLayers size={17} /> 로컬 실행 앱</h2>
+            <p className="panel-note">
+              스토어는 실행하지 않습니다. 사용자 PC에서 받아 실행하고, DB·데이터는 로컬에만 둡니다.
+              API 키는 회사 하네스(LiteLLM)가 사용자별 임시 가상키로 배포합니다 —
+              앱에 키를 넣지 말고 <code>.env</code>로만 주입하세요.
+            </p>
+            <ol className="local-steps">
+              <li><code>.env.example</code> → <code>.env</code> 복사 후 <code>UBION_LITELLM_KEY</code> 입력(회사 발급).</li>
+              {current.manifest.run?.setup && <li>최초 준비: <code>{current.manifest.run.setup}</code></li>}
+              <li>기동: <code>{current.manifest.run?.start || "run_local.bat"}</code>
+                {current.manifest.run?.port && <> → <code>http://localhost:{current.manifest.run.port}</code></>}
+              </li>
+            </ol>
+            <div className="decl-badges">
+              {(current.manifest.requires_key || []).map((k) => <span key={k} className="decl-badge tool">key: {k}</span>)}
+              {(current.manifest.models || []).map((m) => <span key={m} className="decl-badge">model: {m}</span>)}
+            </div>
+            {current.manifest.source_url && (
+              <p className="skill-note">소스: <a href={current.manifest.source_url} target="_blank" rel="noreferrer">{current.manifest.source_url}</a></p>
+            )}
+          </section>
+        )}
+
         {/* 권한(매니페스트) 선언 */}
         <section className="panel">
           <h2 className="panel-title"><IconDatabase size={17} /> 권한 선언 (매니페스트)</h2>
@@ -146,7 +186,7 @@ export default function AppDetailPage() {
                 <span className="version-id">{v.version}</span>
                 {v.version === app.currentVersion && <span className="version-current">현재</span>}
                 <span className={STATUS_BADGE[v.status]}>● {STATUS_LABEL[v.status]}</span>
-                <span className="version-kind">{v.kind === "build" ? "빌드형" : "단일"}</span>
+                <span className="version-kind">{v.kind === "local" ? "로컬" : v.kind === "build" ? "빌드형" : "단일"}</span>
                 <span className="version-date">
                   {new Date(v.submittedAt).toLocaleDateString("ko-KR")}
                 </span>

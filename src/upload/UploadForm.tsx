@@ -12,6 +12,9 @@ const MCP_OPTIONS = ["LMS 조회", "사내 검색", "일정 조회", "메일 발
 function toYaml(m: {
   app_id: string; name: string; creator: string; division: string;
   access: Access; category?: string; rag_scope: string[]; mcp_allow: string[];
+  // local 확장(있을 때만 방출)
+  runtime?: "local" | "hosted"; run?: { setup?: string; start?: string; port?: number };
+  requires_key?: string[]; models?: string[]; source_url?: string;
 }) {
   const s = (v: string) => JSON.stringify(String(v ?? ""));
   const list = (a: string[]) => (a.length ? "\n" + a.map((i) => `  - ${s(i)}`).join("\n") : " []");
@@ -22,6 +25,16 @@ function toYaml(m: {
   if (m.category) lines.push(`category: ${s(m.category)}`);
   lines.push(`rag_scope:${list(m.rag_scope)}`);
   lines.push(`mcp_allow:${list(m.mcp_allow)}`);
+  if (m.runtime) lines.push(`runtime: ${s(m.runtime)}`);
+  if (m.run && (m.run.setup || m.run.start || m.run.port)) {
+    lines.push(`run:`);
+    if (m.run.setup) lines.push(`  setup: ${s(m.run.setup)}`);
+    if (m.run.start) lines.push(`  start: ${s(m.run.start)}`);
+    if (m.run.port) lines.push(`  port: ${Number(m.run.port)}`);
+  }
+  if (m.requires_key && m.requires_key.length) lines.push(`requires_key:${list(m.requires_key)}`);
+  if (m.models && m.models.length) lines.push(`models:${list(m.models)}`);
+  if (m.source_url) lines.push(`source_url: ${s(m.source_url)}`);
   lines.push(`status: ${s("draft")}`);
   return lines.join("\n") + "\n";
 }
@@ -91,11 +104,20 @@ export default function UploadForm() {
   const [tags, setTags] = useState("");
   const [rag, setRag] = useState<string[]>([RAG_OPTIONS[0]]);
   const [mcp, setMcp] = useState<string[]>([MCP_OPTIONS[0]]);
-  const [kind, setKind] = useState<"single-html" | "build">("single-html");
+  const [kind, setKind] = useState<"single-html" | "build" | "local">("single-html");
   const [htmlText, setHtmlText] = useState("");
   const [zipFile, setZipFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // local 실행 앱 필드
+  const [localZip, setLocalZip] = useState<File | null>(null);
+  const [runSetup, setRunSetup] = useState("setup.bat");
+  const [runStart, setRunStart] = useState("run_local.bat");
+  const [runPort, setRunPort] = useState("3000");
+  const [reqLitellm, setReqLitellm] = useState(true);
+  const [models, setModels] = useState("gpt-4o");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [hosted, setHosted] = useState(false); // true=서버 호스팅(URL 발급) / false=로컬 다운로드
 
   const effectiveAppId = appId.trim() || slugify(name);
 
@@ -105,10 +127,22 @@ export default function UploadForm() {
     if (!name.trim()) return setMsg("앱 이름을 입력하세요.");
     if (kind === "single-html" && !htmlText.trim()) return setMsg("HTML 내용을 넣거나 파일을 선택하세요.");
     if (kind === "build" && !zipFile) return setMsg("ZIP 파일을 선택하세요.");
+    if (kind === "local" && !localZip && !sourceUrl.trim())
+      return setMsg("로컬 실행 앱은 패키지 ZIP 또는 소스 URL(GitHub/HF)이 필요합니다.");
 
+    const isLocal = kind === "local";
     const manifest = toYaml({
       app_id: effectiveAppId, name: name.trim(), creator: user?.id || "unknown",
       division, access, category: category.trim() || undefined, rag_scope: rag, mcp_allow: mcp,
+      ...(isLocal
+        ? {
+            runtime: (hosted ? "hosted" : "local") as "local" | "hosted",
+            run: { setup: runSetup.trim() || undefined, start: runStart.trim() || undefined, port: Number(runPort) || undefined },
+            requires_key: reqLitellm ? ["litellm"] : [],
+            models: models.split(",").map((m) => m.trim()).filter(Boolean),
+            source_url: sourceUrl.trim() || undefined,
+          }
+        : {}),
     });
     setBusy(true);
     try {
@@ -116,7 +150,8 @@ export default function UploadForm() {
         manifest, desc: desc.trim(), tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
       };
       if (kind === "single-html") payload.html = htmlText;
-      else payload.zipBase64 = await fileToBase64(zipFile!);
+      else if (kind === "build") payload.zipBase64 = await fileToBase64(zipFile!);
+      else if (isLocal && localZip) payload.downloadZipBase64 = await fileToBase64(localZip);
       const r = await ingestUpload(payload);
       nav(`/apps/${encodeURIComponent(r.appId)}`);
     } catch (err) {
@@ -198,6 +233,7 @@ export default function UploadForm() {
           <div className="sort-select">
             <button type="button" className={kind === "single-html" ? "seg active" : "seg"} onClick={() => setKind("single-html")}>단일 HTML</button>
             <button type="button" className={kind === "build" ? "seg active" : "seg"} onClick={() => setKind("build")}>빌드형 ZIP</button>
+            <button type="button" className={kind === "local" ? "seg active" : "seg"} onClick={() => setKind("local")}>로컬 실행</button>
           </div>
         </div>
 
@@ -205,10 +241,45 @@ export default function UploadForm() {
           <label className="field"><span>HTML (붙여넣기 또는 파일 선택)</span>
             <input type="file" accept=".html,text/html" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setHtmlText(await fileToText(f)); }} />
             <textarea value={htmlText} onChange={(e) => setHtmlText(e.target.value)} rows={8} placeholder="<!doctype html>…" className="mono" /></label>
-        ) : (
+        ) : kind === "build" ? (
           <label className="field"><span>ZIP (빌더 내보내기 ZIP 또는 dist 포함)</span>
             <input type="file" accept=".zip,application/zip" onChange={(e) => setZipFile(e.target.files?.[0] || null)} />
             <small>빌더 "내보내기 → ZIP"이면 안의 app.yaml을 자동으로 읽습니다. 텍스트 자산 기준(프로토타입).</small></label>
+        ) : (
+          <>
+            <div className="field"><span>실행 방식</span>
+              <div className="sort-select">
+                <button type="button" className={!hosted ? "seg active" : "seg"} onClick={() => setHosted(false)}>로컬 다운로드</button>
+                <button type="button" className={hosted ? "seg active" : "seg"} onClick={() => setHosted(true)}>서버 호스팅(URL)</button>
+              </div>
+            </div>
+            <p className="panel-note">
+              {hosted ? (
+                <><b>서버 호스팅</b> — 승인 시 스토어 서버가 이 앱을 빌드·기동하고 <code>/apps/&lt;app_id&gt;/</code> URL을 발급합니다(사용자는 URL 클릭만).</>
+              ) : (
+                <><b>로컬 다운로드</b> — 스토어는 실행하지 않고 등재·다운로드만 제공합니다. 실행·DB·데이터는 사용자 PC.</>
+              )}
+              {" "}API 키는 회사 하네스(LiteLLM)가 배포합니다. 키는 앱에 넣지 말고 <code>.env</code>로만 주입하세요.
+            </p>
+            <label className="field"><span>패키지 ZIP (node_modules·.env 제외)</span>
+              <input type="file" accept=".zip,application/zip" onChange={(e) => setLocalZip(e.target.files?.[0] || null)} />
+              <small>사용자가 받아 로컬에서 실행할 실행 패키지. 15MB 초과면 아래 소스 URL을 쓰세요.</small></label>
+            <label className="field"><span>소스 URL(선택 · GitHub/HF)</span>
+              <input value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} placeholder="https://github.com/owner/repo" spellCheck={false} /></label>
+            <div className="form-grid">
+              <label className="field"><span>준비 스크립트</span>
+                <input value={runSetup} onChange={(e) => setRunSetup(e.target.value)} placeholder="setup.bat" /></label>
+              <label className="field"><span>기동 스크립트</span>
+                <input value={runStart} onChange={(e) => setRunStart(e.target.value)} placeholder="run_local.bat" /></label>
+              <label className="field"><span>포트</span>
+                <input value={runPort} onChange={(e) => setRunPort(e.target.value)} placeholder="3000" inputMode="numeric" /></label>
+              <label className="field"><span>모델(쉼표로 구분)</span>
+                <input value={models} onChange={(e) => setModels(e.target.value)} placeholder="gpt-4o" /></label>
+            </div>
+            <label className="field checkbox-row" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <input type="checkbox" checked={reqLitellm} onChange={(e) => setReqLitellm(e.target.checked)} style={{ width: "auto" }} />
+              <span style={{ margin: 0 }}>회사 LiteLLM 키 필요 (하네스가 사용자별 임시 가상키 배포)</span></label>
+          </>
         )}
 
         {msg && <p className="form-msg">{msg}</p>}

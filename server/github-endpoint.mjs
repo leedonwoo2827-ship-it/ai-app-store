@@ -137,11 +137,21 @@ export async function handleIngestGithub(req, res) {
     return sendJson(res, 400, { error: "bad_zip" });
   }
 
-  const verdict = assessStatic(files);
-  if (verdict.reject)
-    return sendJson(res, 422, { error: "not_static", reason: verdict.reason, message: REJECT_MSG[verdict.reason] });
+  // 로컬 실행 앱 여부: 요청 플래그(body.runtime/local) 또는 번들 app.yaml 의 runtime: local 선언.
+  const bundleAppYaml = files.find((f) => String(f.path || "").split("/").pop() === "app.yaml");
+  const declaresLocal =
+    bundleAppYaml && /(^|\n)\s*runtime:\s*["']?local\b/.test(bundleAppYaml.content);
+  const wantLocal = body.runtime === "local" || body.local === true || declaresLocal;
 
-  // 매니페스트 없으면 폼 필드+repo 정보로 최소 생성(ingestCore 가 번들 app.yaml 우선).
+  // 정적앱만 실행 가능 — local 이 아니면 서버/빌드형 거절(기존 정책 유지).
+  if (!wantLocal) {
+    const verdict = assessStatic(files);
+    if (verdict.reject)
+      return sendJson(res, 422, { error: "not_static", reason: verdict.reason, message: REJECT_MSG[verdict.reason] });
+  }
+
+  // 매니페스트: 번들 app.yaml 우선(ingestCore 도 우선). 없으면 폼 필드+repo 정보로 최소 생성.
+  //  local 인데 app.yaml 이 없으면 runtime/run 기본값을 넣어 로컬앱으로 등재.
   const fallbackManifest = [
     `app_id: ${JSON.stringify(info.repo.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "app")}`,
     `name: ${JSON.stringify(body.name || info.repo)}`,
@@ -150,12 +160,20 @@ export async function handleIngestGithub(req, res) {
     `access: ${JSON.stringify(body.access === "company" ? "company" : "department")}`,
     `rag_scope: []`,
     `mcp_allow: []`,
+    ...(wantLocal
+      ? [
+          `runtime: "local"`,
+          `source_url: ${JSON.stringify(`https://github.com/${info.owner}/${info.repo}`)}`,
+        ]
+      : []),
     `status: "draft"`,
   ].join("\n");
 
   const r = await ingestCore({
     bundleFiles: files,
     manifestText: fallbackManifest,
+    // local: 레포 ZIP 원본을 불투명 다운로드 블롭으로 보관(사용자가 받아 로컬 실행).
+    downloadZipBase64: wantLocal ? buf.toString("base64") : undefined,
     desc: body.desc || "",
     tags: Array.isArray(body.tags) ? body.tags : ["github"],
     source: "github",

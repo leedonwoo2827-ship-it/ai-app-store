@@ -39,3 +39,12 @@ body { margin: 0; font-family: var(--font-sans); color: var(--color-body); backg
 .clog ul { list-style: none; padding: 0; margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--color-secondary); display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow: auto; }
 
 @media (max-width: 860px) { .clayout { grid-template-columns: 1fr; } }
+
+/* 로컬 실행 앱: 실행 대신 다운로드 + 안내 */
+.clocal { border: 1px solid var(--color-hairline); border-radius: var(--radius-md); background: var(--color-surface-soft); padding: var(--space-4); flex: 1; }
+.clocal-lead { color: var(--color-body); font-size: var(--t-caption); margin: 0 0 var(--space-3); line-height: 1.5; }
+.clocal-actions { margin-bottom: var(--space-3); }
+.clocal-actions a.crun { text-decoration: none; }
+.clocal-steps { margin: 0 0 var(--space-3); padding-left: 20px; color: var(--color-secondary); font-size: var(--t-caption); display: flex; flex-direction: column; gap: 6px; }
+.clocal-steps code { font-family: var(--font-mono); background: var(--color-surface); padding: 1px 5px; border-radius: var(--radius-sm); font-size: 12px; }
+.clocal-decl { display: flex; flex-wrap: wrap; gap: 4px; }

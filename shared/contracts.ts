@@ -29,8 +29,17 @@ export type AppStatus =
   | "published"
   | "rejected";
 
-// 앱 번들 형태: 단일 HTML vs 빌드형(멀티파일 + dist).
-export type BundleKind = "single-html" | "build";
+// 앱 번들 형태: 단일 HTML vs 빌드형(멀티파일 + dist) vs 로컬 실행형(사용자 PC).
+//  local = 스토어가 실행하지 않고 카탈로그 등재·심사·다운로드/실행안내만 제공.
+//          실행·DB·데이터는 사용자 로컬, API 키는 회사 하네스(litellm)가 배포.
+export type BundleKind = "single-html" | "build" | "local";
+
+// 로컬앱 실행 정보(runtime: local 일 때). 사용자 PC에서 setup→start 후 localhost:port.
+export interface RunInfo {
+  setup?: string; // 최초 준비 스크립트(예: setup.bat)
+  start?: string; // 기동 스크립트(예: run_local.bat)
+  port?: number; // 접속 포트(예: 3000)
+}
 
 // 인입 출처.
 export type IngestSource = "push" | "upload" | "github";
@@ -40,6 +49,8 @@ export interface User {
   id: string; // username(로그인 아이디), PK
   name: string;
   role: Role;
+  division?: string; // 소속 부서 — 좌표(Coordinate) 권한 판정에 사용.
+  // ⚠ 래피드 프로토타입: 지금은 로컬 속성. 후일 AI Works OIDC 클레임→division 매핑으로 대체.
   createdAt: number;
   updatedAt: number;
 }
@@ -55,6 +66,13 @@ export interface Manifest {
   rag_scope: string[]; // 접근 허용 데이터 범위(RAG)
   mcp_allow: string[]; // 사용 허용 도구(MCP)
   status?: AppStatus; // 선언 기본값(실제 상태는 스토어가 관리)
+  // ── 로컬 실행 앱(runtime: local) / 서버 호스팅(runtime: hosted) 확장 필드 ──
+  //  local  = 사용자 PC 다운로드·실행(다운로드 좌표). hosted = 스토어 서버가 호스팅(URL 발급).
+  runtime?: "local" | "hosted";
+  run?: RunInfo; // 로컬 실행 방법(setup/start/port)
+  requires_key?: string[]; // 하네스가 배포할 회사 키 종류(예: ["litellm"])
+  models?: string[]; // 사용 모델(예: ["gpt-4o"]) — 하네스 권한/라우팅 참고
+  source_url?: string; // 외부 소스(GitHub/HF). 스토어 ZIP 다운로드면 생략 가능
 }
 
 // ── MCP descriptor(app.mcp.json) — 빌더 mcp.ts 와 동일 스키마 ──
@@ -99,7 +117,8 @@ export interface AppVersion {
   manifest: Manifest;
   mcp: McpDescriptor;
   hasSkill: boolean; // SKILL.md 존재(노하우)
-  entry: string; // "index.html" | "dist/index.html"
+  hasDownload?: boolean; // local: 다운로드 ZIP(download.zip) 블롭 존재
+  entry: string; // "index.html" | "dist/index.html" | local: run.start | ""
   size: number; // 번들 총 바이트
   fileCount: number;
   checksum: string; // "sha256:…" 번들 무결성
@@ -123,6 +142,7 @@ export interface CatalogCard {
   installs: number;
   version: string; // 현재 게시 버전
   kind: BundleKind;
+  runtime?: "local" | "hosted"; // local/hosted 앱 배지용
   hasSkill: boolean;
 }
 
@@ -144,11 +164,44 @@ export interface RegistryEntry {
   mcpUrl: string;
   bundleUrl: string;
   installs: number;
+  // ── local/hosted 앱 전용(kind === "local") ──
+  runtime?: "local" | "hosted";
+  run?: RunInfo | null;
+  requires_key?: string[];
+  models?: string[];
+  source_url?: string | null;
+  downloadUrl?: string | null; // 스토어가 호스팅하는 다운로드 ZIP(없으면 source_url 사용)
+  // ── 좌표(Coordinate): 승인 시 생성되는 AI Works 배포 좌표 ──
+  coordinateId?: string | null;
+  resolveUrl?: string | null; // 좌표 해석(권한 확인→단기 다운로드 토큰) 엔드포인트
 }
 export interface RegistryIndex {
   schema: "ubion-app-registry/v0";
   generatedAt: number;
   apps: RegistryEntry[];
+}
+
+// ── 좌표(Coordinate) — 앱스토어→AI Works 배포 좌표. openship Link+ApiKey 차용 ──
+//   관리자 승인(게시) 시 생성. 원파일(ZIP)로 가는 인증된 로케이터.
+//   실제 다운로드는 resolve 로 발급되는 단기 서명 토큰으로 수행(레코드 자체는 파일을 담지 않음).
+export interface CoordinateFileRef {
+  type: "hosted" | "external"; // hosted=스토어 download.zip / external=관리서버 URL(후일)
+  url?: string; // external 일 때 관리서버 URL(이번 범위 예약)
+}
+export interface Coordinate {
+  coordinateId: string; // 좌표 핸들(opaque, PK)
+  appId: string;
+  version: string;
+  channel: string; // 도착 채널(현재 "ai-works")
+  access: Access; // 앱 접근권한(권한 판정)
+  division: string; // 앱 소속 부서(권한 판정)
+  fileRef: CoordinateFileRef;
+  checksum: string; // 원파일 무결성(sha256:…)
+  status: "active" | "revoked";
+  issuedAt: number;
+  issuedBy: string; // 승인한 관리자 id
+  expiresAt?: number; // 선택(좌표 자체 만료). 다운로드 토큰은 별도 단기 만료.
+  lastUsedAt?: number; // 마지막 다운로드 시각(openship ApiKey)
 }
 
 // ── 인입 페이로드(그룹 A: /api/ingest/*) ────────────────────
@@ -166,6 +219,7 @@ export interface IngestPayload {
   html?: string; // 단일 HTML
   files?: IngestFile[]; // 빌드형 소스 세트
   zipBase64?: string; // 빌드형 ZIP(base64)
+  downloadZipBase64?: string; // local: 사용자 PC 실행용 패키지 ZIP(불투명 블롭으로 저장)
   skill?: string; // SKILL.md 텍스트(선택)
   desc?: string; // 카탈로그 카드 설명(선택)
   tags?: string[]; // 태그(선택)
